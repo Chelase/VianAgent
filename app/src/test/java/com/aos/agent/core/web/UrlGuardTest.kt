@@ -7,97 +7,49 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * URL 守卫测试。
- *
- * 拒绝类用例比通过类用例重要：守卫放行了不该放行的地址，
- * 后果是车机把内网/自身暴露出去，而这种问题在车上无法及时发现。
+ * URL 守卫测试：验证放行 http/https 与局域网/回环 IP，同时严守协议边界与云元数据禁区。
  */
 class UrlGuardTest {
 
     @Test
-    fun rejectsNonHttpsSchemes() {
+    fun rejectsNonHttpSchemes() {
         listOf(
-            "http://example.com",
             "ftp://example.com",
             "file:///etc/passwd",
             "content://media/external/file/1",
             "javascript:alert(1)",
+            "data:text/html,<h1>hi</h1>",
+            "baiduboxapp://easybrowse?url=https://baidu.com",
+            "intent://scan/#Intent;end",
+            "zhihu://questions/123",
         ).forEach { url ->
             val verdict = UrlGuard.check(url)
             assertFalse("应拒绝 $url，实际 ${verdict.reason}", verdict.allowed)
+            assertEquals(UrlGuard.Decision.UNSUPPORTED_SCHEME, verdict.decision)
         }
     }
 
     @Test
-    fun rejectsLoopbackAndPrivateAddresses() {
-        listOf(
-            "https://127.0.0.1/",
-            "https://127.1.2.3/",
-            "https://10.0.0.1/",
-            "https://10.255.255.255/",
-            "https://172.16.0.1/",
-            "https://172.31.255.255/",
-            "https://192.168.1.1/",
-            "https://169.254.1.1/",
-            // 云元数据地址：能拿到实例凭据
-            "https://169.254.169.254/latest/meta-data/",
-            "https://0.0.0.0/",
-        ).forEach { url ->
-            val verdict = UrlGuard.check(url)
-            assertFalse("应拒绝 $url", verdict.allowed)
-        }
-    }
-
-    @Test
-    fun rejectsIpLiteralsEvenWhenPublic() {
-        // 公网 IP 直连也要拒：DNS rebinding 的第一步就是绕过域名
-        listOf(
-            "https://8.8.8.8/",
-            "https://1.1.1.1/",
-            "https://[::1]/",
-            "https://[2606:4700:4700::1111]/",
-        ).forEach { url ->
-            val verdict = UrlGuard.check(url)
-            assertTrue("公网 IP 字面量应被拒：$url", verdict.decision == UrlGuard.Decision.IP_LITERAL)
-        }
-    }
-
-    @Test
-    fun rejectsInternalOnlyHostnames() {
-        listOf(
-            "https://localhost/",
-            "https://localhost:8080/",
-            "https://api.localhost/",
-            "https://printer.local/",
-            "https://metadata.internal/",
-            "https://gateway.lan/",
-        ).forEach { url ->
-            val verdict = UrlGuard.check(url)
-            assertFalse("应拒绝 $url", verdict.allowed)
-        }
-    }
-
-    @Test
-    fun rejectsMalformedUrls() {
-        listOf("", "   ", "not a url", "https://", "://example.com").forEach { url ->
-            val verdict = UrlGuard.check(url)
-            assertFalse("应拒绝 '$url'", verdict.allowed)
-        }
-    }
-
-    @Test
-    fun rejectsOverlongUrl() {
-        val long = "https://example.com/" + "a".repeat(3000)
-        assertFalse(UrlGuard.check(long).allowed)
-    }
-
-    @Test
-    fun allowsPublicHttpsDomains() {
+    fun allowsHttpAndHttpsForPublicAndLanAndLoopback() {
         listOf(
             "https://example.com",
-            "https://www.example.com/path?a=1",
+            "http://example.com",
+            "https://cn.bing.com/search?q=test",
+            "http://localhost/",
+            "http://localhost:8080/api",
+            "https://localhost:8443/",
+            "http://127.0.0.1/",
+            "http://127.0.0.1:3000/dashboard",
+            "http://192.168.1.1/",
+            "http://192.168.208.65:8080/status",
+            "http://10.0.0.1/",
+            "http://172.16.0.1/",
+            "http://172.31.255.254/",
+            "http://printer.local/",
+            "http://router.lan/",
+            "http://[::1]:8080/",
+            "https://8.8.8.8/",
             "https://zh.wikipedia.org/wiki/Android",
-            "https://html.duckduckgo.com/html/?q=test",
         ).forEach { url ->
             val verdict = UrlGuard.check(url)
             assertTrue("应放行 $url，实际 ${verdict.reason}", verdict.allowed)
@@ -105,26 +57,79 @@ class UrlGuardTest {
     }
 
     @Test
-    fun dnsResolvingToPrivateAddressIsRejected() {
-        // 域名看着正常，解析到内网——这正是静态检查拦不住的那类
-        val resolver: (String) -> List<InetAddress> = { listOf(InetAddress.getByName("10.1.2.3")) }
+    fun rejectsCloudMetadataEndpoints() {
+        listOf(
+            "http://169.254.169.254/latest/meta-data/",
+            "https://169.254.169.254/latest/meta-data/",
+            "http://169.254.169.254./latest/meta-data/",
+            "http://169.254.170.2/v2/credentials",
+            "http://metadata.google.internal/computeMetadata/v1/",
+            "https://metadata.google.internal/",
+            "http://metadata.google.internal./",
+            "http://[fd00:ec2::254]/latest/meta-data/",
+            "http://[::ffff:169.254.169.254]/latest/meta-data/",
+            "http://2852039166/latest/meta-data/",
+            "http://0xa9fea9fe/latest/meta-data/",
+        ).forEach { url ->
+            val verdict = UrlGuard.check(url)
+            assertFalse("应拒绝云元数据地址 $url", verdict.allowed)
+            assertEquals(UrlGuard.Decision.CLOUD_METADATA, verdict.decision)
+        }
+    }
+
+    @Test
+    fun rejectsMalformedUrls() {
+        listOf("", "   ", "not a url", "https://", "http://", "://example.com").forEach { url ->
+            val verdict = UrlGuard.check(url)
+            assertFalse("应拒绝 '$url'", verdict.allowed)
+            assertEquals(UrlGuard.Decision.MALFORMED, verdict.decision)
+        }
+    }
+
+    @Test
+    fun rejectsOverlongUrlAbove4096Chars() {
+        val within = "https://example.com/" + "a".repeat(3000)
+        assertTrue("3020 字符 URL 应在 4096 上限内放行", UrlGuard.check(within).allowed)
+
+        val over = "https://example.com/" + "a".repeat(4100)
+        val verdict = UrlGuard.check(over)
+        assertFalse("超 4096 字符 URL 应拒绝", verdict.allowed)
+        assertEquals(UrlGuard.Decision.MALFORMED, verdict.decision)
+    }
+
+    @Test
+    fun identifiesInsecureHttpAndLocalOrLan() {
+        assertTrue(UrlGuard.isInsecureHttp("http://example.com"))
+        assertTrue(UrlGuard.isInsecureHttp("HTTP://192.168.1.1"))
+        assertFalse(UrlGuard.isInsecureHttp("https://example.com"))
+
+        assertTrue(UrlGuard.isLocalOrLan("http://localhost:8080"))
+        assertTrue(UrlGuard.isLocalOrLan("http://127.0.0.1/"))
+        assertTrue(UrlGuard.isLocalOrLan("http://192.168.208.65:8080/"))
+        assertTrue(UrlGuard.isLocalOrLan("http://10.0.0.5/"))
+        assertTrue(UrlGuard.isLocalOrLan("http://172.16.0.1/"))
+        assertTrue(UrlGuard.isLocalOrLan("http://printer.local/"))
+        assertTrue(UrlGuard.isLocalOrLan("http://router.lan/"))
+        assertTrue(UrlGuard.isLocalOrLan("http://[::1]:3000/"))
+        assertFalse(UrlGuard.isLocalOrLan("https://cn.bing.com"))
+        assertFalse(UrlGuard.isLocalOrLan("https://8.8.8.8"))
+    }
+
+    @Test
+    fun dnsResolvingToCloudMetadataIsRejected() {
+        val resolver: (String) -> List<InetAddress> = { listOf(InetAddress.getByName("169.254.169.254")) }
         val verdict = UrlGuard.checkWithDns("https://sneaky.example.com/", resolver)
-        assertFalse("解析到内网应被拒", verdict.allowed)
+        assertFalse("解析到云元数据地址应被拒", verdict.allowed)
+        assertEquals(UrlGuard.Decision.CLOUD_METADATA, verdict.decision)
     }
 
     @Test
-    fun dnsResolvingToPublicAddressIsAllowed() {
-        val resolver: (String) -> List<InetAddress> = { listOf(InetAddress.getByName("93.184.216.34")) }
-        val verdict = UrlGuard.checkWithDns("https://example.com/", resolver)
-        assertTrue("公网解析应放行", verdict.allowed)
-    }
+    fun dnsResolvingToPublicOrLanAddressIsAllowed() {
+        val publicResolver: (String) -> List<InetAddress> = { listOf(InetAddress.getByName("93.184.216.34")) }
+        assertTrue(UrlGuard.checkWithDns("https://example.com/", publicResolver).allowed)
 
-    @Test
-    fun dnsFailureIsNotAllowed() {
-        // 解析不出来时无法证明是公网地址，不能放行
-        val resolver: (String) -> List<InetAddress> = { emptyList() }
-        val verdict = UrlGuard.checkWithDns("https://nonexistent.example.com/", resolver)
-        assertFalse("解析失败不应放行", verdict.allowed)
+        val lanResolver: (String) -> List<InetAddress> = { listOf(InetAddress.getByName("192.168.1.10")) }
+        assertTrue(UrlGuard.checkWithDns("http://nas.local/", lanResolver).allowed)
     }
 
     @Test
@@ -133,15 +138,10 @@ class UrlGuardTest {
         assertFalse(UrlGuard.isPublicAddress(InetAddress.getByName("10.0.0.1")))
         assertFalse(UrlGuard.isPublicAddress(InetAddress.getByName("192.168.0.1")))
         assertFalse(UrlGuard.isPublicAddress(InetAddress.getByName("169.254.169.254")))
+        assertFalse(UrlGuard.isPublicAddress(InetAddress.getByName("100.64.0.1")))
         assertFalse(UrlGuard.isPublicAddress(InetAddress.getByName("::1")))
         assertTrue(UrlGuard.isPublicAddress(InetAddress.getByName("8.8.8.8")))
         assertTrue(UrlGuard.isPublicAddress(InetAddress.getByName("93.184.216.34")))
-    }
-
-    @Test
-    fun cgnatRangeIsTreatedAsPrivate() {
-        // 100.64/10 是运营商级 NAT，不该当成公网
-        assertFalse(UrlGuard.isPublicAddress(InetAddress.getByName("100.64.0.1")))
     }
 
     @Test

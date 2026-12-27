@@ -1,90 +1,160 @@
 package com.aos.agent.core.web
 
 import java.net.IDN
+import java.net.Inet4Address
 import java.net.InetAddress
 import java.net.URI
-import java.net.UnknownHostException
 
 /**
- * 外网 URL 守卫：只放行 https 的公网域名。
+ * 浏览器与 Agent 共用的 URL 守卫。
  *
- * 存在的理由是 SSRF——车机上的 Agent 若能被诱导去请求内网地址，
- * 等于把车机自身（诊断端口、OTA 服务、内网设备）交出去。所以这里
- * **拒绝解析到内网的域名**，而不是只做字符串检查：
- * 域名可以指向 10.x/127.x，靠字符串看不出问题，必须解析后判地址。
+ * 放行策略（用户确认）：
+ * - 允许 `http://` 与 `https://`；
+ * - 允许公网域名、局域网/回环地址（192.168.x、10.x、172.16-31.x、localhost、127.0.0.1、
+ *   *.local、*.lan）以及合法 IP 字面量，人机共用同一套策略；
  *
- * 判断交给调用方做决定的地方：
- * - 只放行 https（http 明文可被中间人改内容）；
- * - 拒绝 IP 字面量（防 DNS rebinding：先解析再连，中间换地址）；
- * - 拒绝回环/私网/链路本地（含 169.254.169.254 云元数据）/ IPv6 唯一本地地址；
- * - 拒绝 localhost / *.local / *.internal 这类内网专用后缀。
+ * 始终拒绝：
+ * - 非 `http`/`https` 协议（`file://`、`javascript:`、`content://`、`ftp://`、`data:`、自定义唤端协议等）；
+ * - 格式非法、缺少主机名或超长（> 4096 字符）的 URL；
+ * - 云元数据敏感端点（`169.254.169.254`、`169.254.170.2`、`metadata.google.internal`、`fd00:ec2::254`）。
  */
 object UrlGuard {
 
-    enum class Decision { ALLOWED, NOT_HTTPS, MALFORMED, NOT_PUBLIC, IP_LITERAL }
+    enum class Decision {
+        ALLOWED,
+        UNSUPPORTED_SCHEME,
+        MALFORMED,
+        CLOUD_METADATA,
+        NOT_PUBLIC,
+        NOT_HTTPS,
+        IP_LITERAL,
+    }
 
     data class Verdict(val decision: Decision, val reason: String) {
         val allowed: Boolean get() = decision == Decision.ALLOWED
     }
 
-    /** 只做静态判断，不做 DNS 解析。用于不信任的主机名展示与快速失败。 */
+    /** 静态检查，不触发 DNS 解析。用于地址栏、链接抽取和工具入参校验。 */
     fun check(raw: String): Verdict {
         val trimmed = raw.trim()
         if (trimmed.isEmpty()) return deny(Decision.MALFORMED, "URL 为空")
         if (trimmed.length > MAX_URL_LENGTH) {
             return deny(Decision.MALFORMED, "URL 过长（上限 $MAX_URL_LENGTH 字符）")
         }
+
+        // 先识别显式非 http/https 协议，避免 data:text/html,<h1>...</h1> 等含特殊字符的 URI
+        // 在 URI() 构造阶段就被提前当成 MALFORMED 而掩盖真实的协议拦截原因。
+        val explicitScheme = extractLeadingScheme(trimmed)
+        if (explicitScheme != null && !explicitScheme.equals("http", ignoreCase = true) &&
+            !explicitScheme.equals("https", ignoreCase = true)
+        ) {
+            return deny(
+                Decision.UNSUPPORTED_SCHEME,
+                "只允许 http 或 https 协议，当前是 $explicitScheme",
+            )
+        }
+
         val uri = runCatching { URI(trimmed) }.getOrNull()
             ?: return deny(Decision.MALFORMED, "URL 格式非法")
-        if (!uri.scheme.equals("https", ignoreCase = true)) {
-            return deny(Decision.NOT_HTTPS, "只允许 https，当前是 ${uri.scheme ?: "无 scheme"}")
+
+        val scheme = uri.scheme?.lowercase()
+        if (scheme != "http" && scheme != "https") {
+            return deny(
+                Decision.UNSUPPORTED_SCHEME,
+                "只允许 http 或 https 协议，当前是 ${uri.scheme ?: "无 scheme"}",
+            )
         }
-        val host = uri.host?.lowercase()?.takeIf { it.isNotBlank() }
-            ?: return deny(Decision.MALFORMED, "URL 缺少主机名")
-        // 主机名先转 punycode 再判断后缀：中文域名不转的话 ".local" 之类检查会被绕过
-        val normalized = normalizeHost(host)
-        if (normalized == "localhost" || normalized.endsWith(".localhost")) {
-            return deny(Decision.NOT_PUBLIC, "禁止访问 localhost")
+
+        val rawHost = uri.host?.lowercase()?.takeIf { it.isNotBlank() }
+        if (rawHost == null) {
+            // Java URI 对带尾点的 IPv4（如 http://169.254.169.254./）会把 host 置空而保留 rawAuthority，
+            // 优先识别云元数据绕过变形，其余仍按缺少主机名拒绝。
+            val authorityHost = extractHostFromAuthority(uri.rawAuthority)
+            if (authorityHost != null) {
+                val normalizedAuthority = normalizeHost(authorityHost).trimEnd('.')
+                if (isCloudMetadataHost(normalizedAuthority)) {
+                    return deny(Decision.CLOUD_METADATA, "禁止访问云元数据地址：$normalizedAuthority")
+                }
+            }
+            return deny(Decision.MALFORMED, "URL 缺少主机名")
         }
-        if (normalized.endsWith(".local") || normalized.endsWith(".internal") || normalized.endsWith(".lan")) {
-            return deny(Decision.NOT_PUBLIC, "禁止访问内网专用域名：$normalized")
+
+        val normalized = normalizeHost(rawHost).trimEnd('.')
+        if (normalized.isEmpty()) {
+            return deny(Decision.MALFORMED, "URL 主机名无效")
         }
-        if (isIpLiteral(normalized)) {
-            return deny(Decision.IP_LITERAL, "禁止直接使用 IP 地址：$normalized")
+
+        if (isCloudMetadataHost(normalized)) {
+            return deny(Decision.CLOUD_METADATA, "禁止访问云元数据地址：$normalized")
         }
+
         return Verdict(Decision.ALLOWED, "ok")
     }
 
     /**
-     * 完整判断：静态检查 + DNS 解析后判地址。
+     * 完整判断：静态检查 + 可选 DNS 解析校验。
      *
-     * 解析失败**不放行**：域名解析不出来时无法证明它是公网地址，
-     * 让它过等于把判断交给网络层。调用方应把解析失败当网络错误处理。
-     *
-     * **注意代理环境（车机常态）**：若设备走 HTTP 代理，域名由代理侧解析，
-     * 本地 `InetAddress.getAllByName` 会失败——此时本方法会误判为"非公网"而拒绝。
-     * 生产用 URL 校验请走 [check]（静态判断），需要 DNS 判定的场景（如 SSRF 防护）
-     * 要么用 [check] 配合服务端二次校验，要么在代理环境下跳过 DNS 判定。
+     * 放行公网与局域网目标，但若域名解析指向云元数据端点（如 `169.254.169.254` / `169.254.170.2`），
+     * 仍然拒绝以防 DNS rebinding 泄露云凭据。
      */
-    fun checkWithDns(raw: String, resolver: (String) -> List<InetAddress> = { host ->
-        runCatching { InetAddress.getAllByName(host).toList() }.getOrElse { emptyList() }
-    }): Verdict {
+    fun checkWithDns(
+        raw: String,
+        resolver: (String) -> List<InetAddress> = { host ->
+            runCatching { InetAddress.getAllByName(host).toList() }.getOrElse { emptyList() }
+        },
+    ): Verdict {
         val static = check(raw)
         if (!static.allowed) return static
 
         val trimmed = raw.trim()
         val uri = runCatching { URI(trimmed) }.getOrNull() ?: return static
-        val host = uri.host?.lowercase()?.takeIf { it.isNotBlank() }?.let(::normalizeHost) ?: return static
+        val rawHost = uri.host?.lowercase()?.takeIf { it.isNotBlank() } ?: return static
+        val host = stripIpv6Brackets(normalizeHost(rawHost).trimEnd('.'))
 
         val addresses = resolver(host)
-        if (addresses.isEmpty()) {
-            return deny(Decision.NOT_PUBLIC, "域名解析失败或无记录，无法确认是公网地址：$host")
-        }
-        val bad = addresses.firstOrNull { !isPublicAddress(it) }
-        if (bad != null) {
-            return deny(Decision.NOT_PUBLIC, "目标解析到非公网地址（${bad.hostAddress}），已拒绝")
+        val blocked = addresses.firstOrNull { isCloudMetadataAddress(it) }
+        if (blocked != null) {
+            return deny(
+                Decision.CLOUD_METADATA,
+                "目标解析到云元数据地址（${blocked.hostAddress}），已拒绝",
+            )
         }
         return static
+    }
+
+    /** URL 是否使用明文 HTTP（用于地址栏安全标识提示）。 */
+    fun isInsecureHttp(raw: String): Boolean {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return false
+        val uri = runCatching { URI(trimmed) }.getOrNull() ?: return false
+        return uri.scheme.equals("http", ignoreCase = true)
+    }
+
+    /** URL 是否指向本机或局域网主机（localhost / *.local / *.lan / 私网或回环 IP / 单段主机名）。 */
+    fun isLocalOrLan(raw: String): Boolean {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return false
+        val uri = runCatching { URI(trimmed) }.getOrNull() ?: return false
+        val rawHost = uri.host?.lowercase()?.takeIf { it.isNotBlank() } ?: return false
+        val normalized = normalizeHost(rawHost).trimEnd('.')
+        return isLocalOrLanHost(normalized)
+    }
+
+    /** 判断主机名（不含协议/端口）是否属于本机或局域网。 */
+    internal fun isLocalOrLanHost(host: String): Boolean {
+        val clean = stripIpv6Brackets(host.trim().lowercase().trimEnd('.'))
+        if (clean.isEmpty()) return false
+        if (clean == "localhost" || clean.endsWith(".localhost")) return true
+        if (clean.endsWith(".local") || clean.endsWith(".lan") || clean.endsWith(".home.arpa")) {
+            return true
+        }
+        if (looksLikeNumericIp(clean)) {
+            val addr = runCatching { InetAddress.getByName(clean) }.getOrNull() ?: return false
+            return !isPublicAddress(addr)
+        }
+        // 单段主机名（如 http://nas:8080/）视为局域网主机
+        if (!clean.contains('.')) return true
+        return false
     }
 
     /** 是否是公网可路由地址。 */
@@ -118,9 +188,12 @@ object UrlGuard {
             // :: 回环与未指定
             if (bytes.all { it == 0.toByte() }) return false
             // IPv4 映射地址（::ffff:a.b.c.d）按 IPv4 规则再判一次
-            if (bytes.take(10).all { it == 0.toByte() } && bytes[10].toInt() == 0xFF && bytes[11].toInt() == 0xFF) {
+            if (bytes.take(10).all { it == 0.toByte() } &&
+                bytes[10].toInt() and 0xFF == 0xFF &&
+                bytes[11].toInt() and 0xFF == 0xFF
+            ) {
                 return isPublicAddress(
-                    InetAddress.getByAddress(bytes.copyOfRange(12, 16))
+                    InetAddress.getByAddress(bytes.copyOfRange(12, 16)),
                 )
             }
             return true
@@ -128,21 +201,122 @@ object UrlGuard {
         return false
     }
 
-    private fun isIpLiteral(host: String): Boolean {
-        if (host.startsWith("[") && host.endsWith("]")) return true // IPv6 字面量
-        // IPv4：四段纯数字，或能被解析成 IPv4 的形式
-        val parts = host.split('.')
-        if (parts.size == 4 && parts.all { it.isNotEmpty() && it.all(Char::isDigit) }) return true
-        return runCatching {
-            val addr = InetAddress.getByName(host)
-            addr is java.net.Inet4Address
-        }.getOrDefault(false) && host.all { it.isDigit() || it == '.' }
+    /** 判断主机名或 IP 字面量是否指向云元数据端点（不触发 DNS）。 */
+    fun isCloudMetadataHost(host: String): Boolean {
+        val clean = stripIpv6Brackets(host.trim().lowercase().trimEnd('.'))
+        if (clean.isEmpty()) return false
+        if (clean == "metadata.google.internal" || clean.endsWith(".metadata.google.internal")) {
+            return true
+        }
+        if (clean == "metadata.goog" || clean.endsWith(".metadata.goog")) {
+            return true
+        }
+        if (clean == "169.254.169.254" || clean == "169.254.170.2" || clean == "fd00:ec2::254") {
+            return true
+        }
+        // 处理 IPv4-mapped IPv6（如 ::ffff:169.254.169.254）和压缩/零补齐形式（不触发 DNS）
+        if (looksLikeNumericIp(clean)) {
+            val addr = runCatching { InetAddress.getByName(clean) }.getOrNull()
+            if (addr != null && isCloudMetadataAddress(addr)) return true
+        }
+        // 处理整数/十六进制/八进制 IPv4 变形（如 0xa9fea9fe / 2852039166）
+        val parsedIpv4 = parseObfuscatedIpv4(clean)
+        if (parsedIpv4 != null && isCloudMetadataAddress(parsedIpv4)) return true
+        return false
+    }
+
+    /** 判断解析后的 [InetAddress] 是否为云元数据端点。 */
+    fun isCloudMetadataAddress(address: InetAddress): Boolean {
+        val bytes = address.address
+        if (bytes.size == 4) {
+            val b0 = bytes[0].toInt() and 0xFF
+            val b1 = bytes[1].toInt() and 0xFF
+            val b2 = bytes[2].toInt() and 0xFF
+            val b3 = bytes[3].toInt() and 0xFF
+            // 169.254.169.254 (AWS/GCP/Azure/OpenStack) & 169.254.170.2 (AWS ECS)
+            return b0 == 169 && b1 == 254 &&
+                ((b2 == 169 && b3 == 254) || (b2 == 170 && b3 == 2))
+        }
+        if (bytes.size == 16) {
+            // IPv4-mapped IPv6 ::ffff:a.b.c.d
+            if (bytes.take(10).all { it == 0.toByte() } &&
+                bytes[10].toInt() and 0xFF == 0xFF &&
+                bytes[11].toInt() and 0xFF == 0xFF
+            ) {
+                return isCloudMetadataAddress(InetAddress.getByAddress(bytes.copyOfRange(12, 16)))
+            }
+            // AWS IMDSv2 IPv6: fd00:ec2::254
+            val isAwsImdsV6 =
+                (bytes[0].toInt() and 0xFF) == 0xFD &&
+                    (bytes[1].toInt() and 0xFF) == 0x00 &&
+                    (bytes[2].toInt() and 0xFF) == 0x0E &&
+                    (bytes[3].toInt() and 0xFF) == 0xC2 &&
+                    (4..13).all { bytes[it] == 0.toByte() } &&
+                    (bytes[14].toInt() and 0xFF) == 0x02 &&
+                    (bytes[15].toInt() and 0xFF) == 0x54
+            return isAwsImdsV6
+        }
+        return false
     }
 
     /** 主机名转 punycode，避免中文域名绕过后缀判断。 */
-    fun normalizeHost(host: String): String = runCatching { IDN.toASCII(host).lowercase() }.getOrDefault(host.lowercase())
+    fun normalizeHost(host: String): String {
+        val lower = host.lowercase()
+        if (lower.startsWith("[") && lower.endsWith("]")) return lower
+        return runCatching { IDN.toASCII(lower).lowercase() }.getOrDefault(lower)
+    }
+
+    private fun stripIpv6Brackets(host: String): String =
+        if (host.startsWith("[") && host.endsWith("]")) host.substring(1, host.length - 1) else host
+
+    private fun extractLeadingScheme(raw: String): String? {
+        val colon = raw.indexOf(':')
+        if (colon <= 0) return null
+        val scheme = raw.substring(0, colon)
+        if (!scheme[0].isLetter()) return null
+        if (!scheme.all { it.isLetterOrDigit() || it == '+' || it == '.' || it == '-' }) return null
+        return scheme
+    }
+
+    private fun extractHostFromAuthority(authority: String?): String? {
+        val raw = authority?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        val withoutUser = raw.substringAfterLast('@')
+        if (withoutUser.isEmpty()) return null
+        if (withoutUser.startsWith('[')) {
+            val close = withoutUser.indexOf(']')
+            return if (close > 1) withoutUser.substring(0, close + 1) else null
+        }
+        return withoutUser.substringBefore(':').takeIf { it.isNotEmpty() }
+    }
+
+    private fun looksLikeNumericIp(host: String): Boolean {
+        if (host.isEmpty()) return false
+        if (host.contains(':')) {
+            return host.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' || it == ':' || it == '.' }
+        }
+        val parts = host.split('.')
+        return parts.size == 4 && parts.all { p ->
+            p.isNotEmpty() && p.length <= 3 && p.all(Char::isDigit) && (p.toIntOrNull() in 0..255)
+        }
+    }
+
+    private fun parseObfuscatedIpv4(host: String): Inet4Address? {
+        val number = when {
+            host.startsWith("0x") && host.length > 2 -> host.substring(2).toLongOrNull(16)
+            host.all(Char::isDigit) && host.isNotEmpty() -> host.toLongOrNull(10)
+            else -> null
+        } ?: return null
+        if (number !in 0L..0xFFFF_FFFFL) return null
+        val bytes = byteArrayOf(
+            ((number shr 24) and 0xFF).toByte(),
+            ((number shr 16) and 0xFF).toByte(),
+            ((number shr 8) and 0xFF).toByte(),
+            (number and 0xFF).toByte(),
+        )
+        return runCatching { InetAddress.getByAddress(bytes) as? Inet4Address }.getOrNull()
+    }
 
     private fun deny(decision: Decision, reason: String) = Verdict(decision, reason)
 
-    private const val MAX_URL_LENGTH = 2048
+    const val MAX_URL_LENGTH = 4096
 }

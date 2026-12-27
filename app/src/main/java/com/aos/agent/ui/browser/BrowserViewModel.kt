@@ -1,242 +1,224 @@
 package com.aos.agent.ui.browser
 
-import android.annotation.SuppressLint
 import android.app.Application
 import android.content.Context
-import android.graphics.Bitmap
-import android.webkit.WebChromeClient
-import android.webkit.WebView
-import android.webkit.WebViewClient
+import android.content.Intent
 import androidx.lifecycle.AndroidViewModel
-import com.aos.agent.core.web.BrowserController
-import com.aos.agent.core.web.BrowserInput
-import com.aos.agent.core.web.BrowserSessionHolder
-import com.aos.agent.core.web.UrlGuard
-import com.aos.agent.core.web.WebCapability
+import androidx.lifecycle.viewModelScope
+import com.aos.agent.R
+import com.aos.agent.core.web.SearchEngine
+import com.aos.agent.core.web.TabOwner
+import com.aos.agent.data.store.BookmarkItem
+import com.aos.agent.data.store.BrowserDataStore
+import com.aos.agent.data.store.BrowserPreferences
+import com.aos.agent.data.store.DownloadItem
+import com.aos.agent.data.store.HistoryItem
+import com.aos.agent.data.store.QuickLinkItem
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 /**
- * 浏览器页状态。
+ * 浏览器页 ViewModel：持有 [BrowserDataStore] 与多标签引擎 [BrowserTabManager]。
  *
- * [BrowserUiState.Unavailable] 表示本机做不出 WebView——这是"能力缺失就明说"的场景，
- * 渲染原因而不是白屏。
- */
-sealed interface BrowserUiState {
-    data object Idle : BrowserUiState
-
-    /** provider 缺失或不可用。 */
-    data class Unavailable(val reason: String) : BrowserUiState
-
-    data class Ready(
-        val url: String = "",
-        val title: String = "",
-        val canGoBack: Boolean = false,
-        val canGoForward: Boolean = false,
-        val loading: Boolean = false,
-        val progress: Int = 0,
-        val error: String? = null,
-        /** 已就绪的 WebView 实例。UI 侧只做托管，不重建。 */
-        val webView: WebView? = null,
-        /**
-         * 是否已经加载过页面。
-         *
-         * 没加载过时 WebView 是一片黑——车机上非常突兀。首屏用起始页盖住，
-         * 加载真实页面后再撤掉。
-         */
-        val hasContent: Boolean = false,
-    ) : BrowserUiState
-}
-
-/**
- * 浏览器页宿主：持有 [BrowserController]，把 WebView 回调折叠成 UI 状态。
- *
- * WebView 必须在主线程创建，所以这里不做异步；页面销毁时显式 `release()`
- * ——native 内存不受 `maxHeap` 限制，不释放会持续涨并触发 LMK。
+ * 与旧版不同：
+ * - 切离浏览器去首页/对话页时 **不销毁 WebView**，多标签与加载状态完整保留，
+ *   Agent 也能在对话页直接读取或操作已打开的网页；
+ * - 内存紧张时经 [onTrimMemory] 休眠后台标签页；
+ * - 仅在 Activity/ViewModel 彻底销毁（[onCleared]）时释放全部 native WebView 资源。
  */
 class BrowserViewModel(application: Application) : AndroidViewModel(application) {
 
-    private val controller = BrowserController()
+    val dataStore = BrowserDataStore(application)
 
-    private val _state = MutableStateFlow<BrowserUiState>(BrowserUiState.Idle)
-    val state: StateFlow<BrowserUiState> = _state
+    private var fileChooserLauncher: ((Intent) -> Boolean)? = null
 
-    private val _addressBar = MutableStateFlow("")
-    val addressBar: StateFlow<String> = _addressBar
+    val tabManager = BrowserTabManager(
+        application = application,
+        dataStore = dataStore,
+        scope = viewModelScope,
+        onRequestFileChooser = { intent -> fileChooserLauncher?.invoke(intent) == true },
+    )
 
-    private var webView: WebView? = null
+    val engineState: StateFlow<BrowserEngineState> = tabManager.state
+    val preferences: StateFlow<BrowserPreferences> = dataStore.preferences
+    val bookmarks: StateFlow<List<BookmarkItem>> = dataStore.bookmarks
+    val history: StateFlow<List<HistoryItem>> = dataStore.history
+    val quickLinks: StateFlow<List<QuickLinkItem>> = dataStore.quickLinks
+    val downloads: StateFlow<List<DownloadItem>> = dataStore.downloads
 
     /**
-     * 行驶中排队的待打开网址。
-     *
-     * 开车时不能切页（危险动作），但 Agent 已经决定要看的页面不该丢——
-     * 记下来，停车后自动打开。
-     *
-     * **只有浏览器页会消费它**（真正加载网页的地方只有那里有 WebView）。
-     * 宿主只负责"停车后切到浏览器页"，不碰这个值——两处都取会出现重复加载。
+     * 行驶中排队的待打开网址（由驾驶态下的 `browser_open` 写入，停车后由浏览器页唯一消费）。
      */
     private val _queuedUrl = MutableStateFlow<String?>(null)
-    val queuedUrl: StateFlow<String?> = _queuedUrl
+    val queuedUrl: StateFlow<String?> = _queuedUrl.asStateFlow()
 
-    /**
-     * 排队一个待打开的网址（驾驶态用）。
-     *
-     * 已有排队时后来者覆盖——Agent 一次只会开一个页面，
-     * 保留多个会让"停车后打开哪个"变得不确定。
-     */
+    /** 右侧抽屉是否展开与当前标签。 */
+    private val _sidebarOpen = MutableStateFlow(false)
+    val sidebarOpen: StateFlow<Boolean> = _sidebarOpen.asStateFlow()
+
+    private val _sidebarTab = MutableStateFlow(BrowserSidebarTab.BOOKMARKS)
+    val sidebarTab: StateFlow<BrowserSidebarTab> = _sidebarTab.asStateFlow()
+
+    fun registerFileChooser(launcher: ((Intent) -> Boolean)?) {
+        fileChooserLauncher = launcher
+    }
+
+    fun onFileChooserResult(resultCode: Int, data: Intent?) {
+        tabManager.onFileChooserResult(resultCode, data)
+    }
+
     fun enqueueUrl(url: String) {
         _queuedUrl.value = url
     }
 
-    /** 取出并清空排队项。由浏览器页在真正加载前调用。 */
     fun takeQueuedUrl(): String? {
         val queued = _queuedUrl.value
         _queuedUrl.value = null
         return queued
     }
 
-    /**
-     * 创建并绑定 WebView。只能调一次（重复创建会泄漏前一个）。
-     *
-     * 创建失败（无 WebView provider）时进入降级态，页面渲染原因说明。
-     */
-    @SuppressLint("SetJavaScriptEnabled")
-    fun attachWebView(context: Context) {
-        if (webView != null) return
-        val probe = WebCapability.probe(context)
-        val created = probe.webView
-        if (created == null) {
-            val reason = (probe.availability as? WebCapability.Availability.Unavailable)?.reason
-                ?: "本机无法创建 WebView"
-            // 记下来：Agent 开页时能立刻知道"本机不支持浏览器"，而不是干等超时
-            BrowserSessionHolder.markUnavailable(reason)
-            _state.value = BrowserUiState.Unavailable(reason)
-            return
-        }
-        created.settings.apply {
-            javaScriptEnabled = true
-            domStorageEnabled = true
-            loadWithOverviewMode = true
-            useWideViewPort = true
-            // 车机屏幕宽，让页面按桌面宽度排版更合理
-            builtInZoomControls = false
-            displayZoomControls = false
-        }
-        created.webViewClient = object : WebViewClient() {
-            override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
-                controller.setLoading(true)
-                controller.setPageInfo(url, null)
-                update {
-                    it.copy(
-                        url = url,
-                        loading = true,
-                        progress = 0,
-                        error = null,
-                        hasContent = true,
-                    )
-                }
-                _addressBar.value = url
-            }
-
-            override fun onPageFinished(view: WebView, url: String) {
-                controller.setLoading(false)
-                controller.setPageInfo(url, view.title)
-                update {
-                    it.copy(
-                        url = url,
-                        title = view.title.orEmpty(),
-                        loading = false,
-                        progress = 100,
-                        error = null,
-                        canGoBack = view.canGoBack(),
-                        canGoForward = view.canGoForward(),
-                    )
-                }
-                _addressBar.value = url
-            }
-
-            override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
-                update {
-                    it.copy(
-                        url = url,
-                        canGoBack = view.canGoBack(),
-                        canGoForward = view.canGoForward(),
-                    )
-                }
-            }
-
-            override fun onReceivedError(
-                view: WebView,
-                errorCode: Int,
-                description: String,
-                failingUrl: String,
-            ) {
-                // 只把主文档的错误当失败：子资源失败不该让整页报错
-                if (failingUrl != view.url) return
-                update {
-                    it.copy(
-                        loading = false,
-                        error = BrowserController.describeError(errorCode, description),
-                    )
-                }
-            }
-        }
-        created.webChromeClient = object : WebChromeClient() {
-            override fun onProgressChanged(view: WebView, newProgress: Int) {
-                update { it.copy(progress = newProgress, loading = newProgress < 100) }
-            }
-        }
-        controller.attach(created)
-        // 登记到进程级会话：Agent 工具要操作的是同一个 WebView 实例
-        BrowserSessionHolder.register(controller)
-        webView = created
-        _state.value = BrowserUiState.Ready(webView = created)
+    fun attachHost(context: Context) {
+        tabManager.attachHost(context)
     }
 
-    /** 导航到 URL；非 URL 文本当搜索词处理。 */
-    fun navigate(input: String) {
-        val target = webView ?: return
-        val url = BrowserInput.resolve(input) ?: return
-        // 安全边界：只放行 https 公网。http 明确拒绝——明文可被中间人改内容。
-        // 搜索链接是内置固定端点，不经过 URL 守卫。
-        if (!url.startsWith(BrowserInput.SEARCH_PREFIX)) {
-            val verdict = UrlGuard.check(url)
-            if (!verdict.allowed) {
-                update { it.copy(error = verdict.reason, loading = false) }
-                return
+    fun detachHost(context: Context) {
+        tabManager.detachHost(context)
+    }
+
+    fun onTrimMemory(level: Int) {
+        tabManager.onTrimMemory(level)
+    }
+
+    // -------------------------------------------------------- 导航与标签操作
+
+    fun navigate(input: String) = tabManager.navigate(input)
+
+    fun navigateInNewTab(input: String, owner: TabOwner = TabOwner.USER, incognito: Boolean = false) =
+        tabManager.navigateInNewTab(input, owner = owner, incognito = incognito)
+
+    fun newBlankTab(incognito: Boolean = false) = tabManager.newBlankTab(incognito)
+
+    fun selectTab(tabId: String) = tabManager.selectTab(tabId)
+
+    fun closeTab(tabId: String) = tabManager.closeTabByUser(tabId)
+
+    fun goBack() = tabManager.goBackActive()
+
+    fun goForward() = tabManager.goForwardActive()
+
+    fun reloadOrStop() = tabManager.reloadOrStopActive()
+
+    fun goHome() = tabManager.goHomeActive()
+
+    fun toggleDesktopMode() = tabManager.toggleDesktopModeActive()
+
+    // -------------------------------------------------------- 偏好、书签、快捷导航、历史、下载
+
+    fun selectSearchEngine(engine: SearchEngine) = tabManager.setSearchEngine(engine)
+
+    fun zoomIn() = tabManager.adjustZoom(+15)
+
+    fun zoomOut() = tabManager.adjustZoom(-15)
+
+    fun resetZoom() = tabManager.setZoom(100)
+
+    fun setDarkWebPages(enabled: Boolean) = tabManager.setDarkWebPages(enabled)
+
+    fun setBlockAppHijack(enabled: Boolean) = tabManager.setBlockAppHijack(enabled)
+
+    fun clearBrowsingData() = tabManager.clearBrowsingData()
+
+    fun toggleBookmarkActive(): Boolean {
+        val tab = engineState.value.activeTab ?: return false
+        if (!tab.hasContent || tab.url.isBlank()) return false
+        val added = dataStore.toggleBookmark(
+            title = tab.title.ifBlank { tab.url },
+            url = tab.url,
+        )
+        val msg = getApplication<Application>().getString(
+            if (added) R.string.browser_bookmark_added else R.string.browser_bookmark_removed,
+        )
+        // 借轻反馈条提示用户
+        showTransientNotice(msg)
+        return added
+    }
+
+    fun isUrlBookmarked(url: String): Boolean = dataStore.isBookmarked(url)
+
+    fun deleteBookmark(id: String) {
+        dataStore.removeBookmark(id)
+    }
+
+    fun deleteHistory(id: String) {
+        dataStore.removeHistory(id)
+    }
+
+    fun clearHistory() {
+        dataStore.clearHistory()
+    }
+
+    fun addQuickLink(title: String, rawUrl: String) {
+        val url = com.aos.agent.core.web.BrowserInput.resolve(rawUrl, preferences.value.searchEngine) ?: return
+        dataStore.addQuickLink(title = title, url = url)
+    }
+
+    fun deleteQuickLink(id: String) {
+        dataStore.removeQuickLink(id)
+    }
+
+    fun deleteDownload(id: String) {
+        dataStore.removeDownload(id)
+    }
+
+    // -------------------------------------------------------- 侧边栏、页内查找与 Ego 控制
+
+    fun toggleSidebar(preferredTab: BrowserSidebarTab? = null) {
+        if (preferredTab != null) {
+            if (_sidebarOpen.value && _sidebarTab.value == preferredTab) {
+                _sidebarOpen.value = false
+            } else {
+                _sidebarTab.value = preferredTab
+                _sidebarOpen.value = true
             }
+        } else {
+            _sidebarOpen.value = !_sidebarOpen.value
         }
-        target.loadUrl(url)
     }
 
-    fun goBack() {
-        webView?.takeIf { it.canGoBack() }?.goBack()
+    fun selectSidebarTab(tab: BrowserSidebarTab) {
+        _sidebarTab.value = tab
     }
 
-    fun goForward() {
-        webView?.takeIf { it.canGoForward() }?.goForward()
+    fun closeSidebar() {
+        _sidebarOpen.value = false
     }
 
-    fun reload() {
-        webView?.reload()
+    fun openFindInPage() = tabManager.openFindInPage()
+    fun updateFindQuery(query: String) = tabManager.updateFindQuery(query)
+    fun findNext(forward: Boolean) = tabManager.findNext(forward)
+    fun closeFindInPage() = tabManager.closeFindInPage()
+
+    fun userTakeOver() = tabManager.userTakeOver()
+    fun completeHandoff() = tabManager.completeHandoff()
+    fun cancelHandoff() = tabManager.cancelHandoff()
+    fun resumeAgentControl() = tabManager.resumeAgentControl()
+    fun dismissSnackbar() = tabManager.dismissSnackbar()
+
+    private val _transientNotice = MutableStateFlow<String?>(null)
+    val transientNotice: StateFlow<String?> = _transientNotice.asStateFlow()
+
+    fun showTransientNotice(message: String) {
+        _transientNotice.value = message
     }
 
-    /** 页面被移除时调用：显式释放 WebView，避免 native 内存持续涨。 */
-    fun releaseWebView() {
-        webView = null
-        BrowserSessionHolder.unregister(controller)
-        controller.release()
+    fun dismissTransientNotice() {
+        _transientNotice.value = null
     }
 
     override fun onCleared() {
-        releaseWebView()
+        fileChooserLauncher = null
+        tabManager.releaseAll()
         super.onCleared()
-    }
-
-    private fun update(block: (BrowserUiState.Ready) -> BrowserUiState.Ready) {
-        val current = _state.value
-        if (current is BrowserUiState.Ready) {
-            _state.value = block(current)
-        }
     }
 }

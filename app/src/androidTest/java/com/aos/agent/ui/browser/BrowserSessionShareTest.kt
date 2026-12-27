@@ -92,18 +92,20 @@ class BrowserSessionShareTest {
     }
 
     @Test
-    fun sessionIsUnregisteredAfterLeavingBrowserPage() {
+    fun sessionStaysAliveAcrossRailNavigation() {
         launch().use {
             val context = instrumentation.targetContext
             compose.onAllNodesWithText(context.getString(R.string.nav_browser)).onFirst().performClick()
             compose.waitForIdle()
             assertNotNull(BrowserSessionHolder.current())
 
-            // 离开浏览器页：WebView 被销毁，会话必须注销，
-            // 否则 Agent 工具会拿到一个已销毁的实例
+            // 多标签引擎设计：切到首页或对话页时保留活跃会话与标签状态，
+            // 让页面不丢且 Agent 能在对话页继续读写已打开的网页（仅在 ViewModel.onCleared 释放）
             compose.onAllNodesWithText(context.getString(R.string.nav_home)).onFirst().performClick()
             compose.waitForIdle()
-            assertNull(BrowserSessionHolder.current())
+            val retained = BrowserSessionHolder.current()
+            assertNotNull("切到首页后浏览器会话应继续存活", retained)
+            assertTrue("保活的会话应仍处于 attached 状态", retained!!.isAttached)
         }
     }
 

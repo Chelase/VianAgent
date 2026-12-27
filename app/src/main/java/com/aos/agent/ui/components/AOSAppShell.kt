@@ -69,7 +69,8 @@ fun AOSAppShell(
             )
             Box(Modifier.weight(1f).fillMaxHeight()) {
                 content()
-                if (onCapture != null) {
+                // 浏览器页右下角常有网页自身控件，悬浮截图键挪进浏览器「更多」菜单，避免遮挡网页。
+                if (onCapture != null && destination != AOSDestination.Browser) {
                     CaptureButton(
                         onClick = onCapture,
                         modifier = Modifier.align(Alignment.BottomEnd).padding(AOSSpacing.md),

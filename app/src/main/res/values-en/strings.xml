@@ -262,13 +262,115 @@
     <string name="browser_back">Back</string>
     <string name="browser_forward">Forward</string>
     <string name="browser_reload">Reload</string>
+    <string name="browser_stop">Stop</string>
+    <string name="browser_home">Home</string>
     <string name="browser_unavailable">Built-in browser is not available on this device</string>
     <string name="browser_starting">Starting browser…</string>
-    <string name="browser_home_title">Start browsing</string>
-    <string name="browser_home_hint">Enter a URL or search term in the address bar above</string>
+    <string name="browser_home_title">Explore the Web</string>
+    <string name="browser_home_hint">Enter a URL or search term in the address bar or search box</string>
     <string name="browser_home_duckduckgo">DuckDuckGo</string>
     <string name="browser_home_wikipedia">Wikipedia</string>
     <string name="browser_home_android">Android docs</string>
     <string name="action_go">Go</string>
     <string name="action_retry">Retry</string>
+
+    <!-- Browser tab strip & toolbar -->
+    <string name="browser_new_tab">New Tab</string>
+    <string name="browser_close_tab">Close tab</string>
+    <string name="browser_incognito_tab">Incognito tab</string>
+    <string name="browser_return_chat">Back to Chat</string>
+    <string name="browser_tab_agent_badge">Agent</string>
+    <string name="browser_tab_limit_reached">Maximum %1$d tabs reached</string>
+    <string name="browser_bookmark_add">Add bookmark</string>
+    <string name="browser_bookmark_remove">Remove bookmark</string>
+    <string name="browser_bookmark_added">Bookmark added</string>
+    <string name="browser_bookmark_removed">Bookmark removed</string>
+    <string name="browser_mode_desktop">Desktop</string>
+    <string name="browser_mode_mobile">Mobile</string>
+    <string name="browser_mode_toggle_desc">Toggle desktop and mobile view</string>
+    <string name="browser_sidebar_toggle">Sidebar</string>
+    <string name="browser_more_menu">More options</string>
+    <string name="browser_omnibox_clear">Clear address bar</string>
+    <string name="browser_omnibox_search_with">Search %1$s for \"%2$s\"</string>
+    <string name="browser_security_https">Secure (HTTPS)</string>
+    <string name="browser_security_http">Not secure (HTTP)</string>
+    <string name="browser_security_lan">LAN</string>
+
+    <!-- Browser start page -->
+    <string name="browser_start_search_hint">Search with %1$s or enter a URL</string>
+    <string name="browser_quick_links_title">Quick Links</string>
+    <string name="browser_quick_link_add">Add</string>
+    <string name="browser_quick_link_add_title">Add Quick Link</string>
+    <string name="browser_quick_link_name_hint">Site name (e.g. Bing)</string>
+    <string name="browser_quick_link_url_hint">URL (e.g. https://cn.bing.com)</string>
+    <string name="browser_quick_link_delete">Remove quick link</string>
+    <string name="browser_recent_title">Bookmarks &amp; Recent</string>
+
+    <!-- Browser right sidebar -->
+    <string name="browser_sidebar_bookmarks">Bookmarks</string>
+    <string name="browser_sidebar_history">History</string>
+    <string name="browser_sidebar_downloads">Downloads</string>
+    <string name="browser_sidebar_ai">AI Companion</string>
+    <string name="browser_bookmarks_empty">No bookmarks yet. Tap the star in the address bar to save a page.</string>
+    <string name="browser_history_empty">No browsing history yet</string>
+    <string name="browser_history_clear">Clear history</string>
+    <string name="browser_downloads_empty">No downloads yet</string>
+    <string name="browser_download_started">Downloading: %1$s</string>
+    <string name="browser_download_done">Downloaded: %1$s</string>
+    <string name="browser_download_failed">Download failed: %1$s</string>
+    <string name="browser_download_status_downloading">Downloading</string>
+    <string name="browser_download_status_completed">Completed</string>
+    <string name="browser_download_status_failed">Failed</string>
+    <string name="browser_ai_current_page">Current page</string>
+    <string name="browser_ai_no_page">On the start page. Open a website to ask AI to read or operate on it.</string>
+    <string name="browser_ai_summarize">Summarize this page</string>
+    <string name="browser_ai_summarize_prompt">Use browser_read to read the page I currently have open (%1$s) and give me a concise bullet summary.</string>
+    <string name="browser_ai_extract">Extract key facts</string>
+    <string name="browser_ai_extract_prompt">Use browser_read to read the current page (%1$s) and extract the most important facts, figures, and links.</string>
+    <string name="browser_ai_assist">Help me act on this page</string>
+    <string name="browser_ai_assist_prompt">Use browser_snapshot to inspect the interactive elements on the current page (%1$s) and tell me what actions you can help with.</string>
+    <string name="browser_ai_custom_hint">Ask Agent about this page…</string>
+    <string name="browser_ai_send">Send to Chat</string>
+
+    <!-- Human + Agent collaboration banners (Ego) -->
+    <string name="browser_agent_pill_active">Agent active</string>
+    <string name="browser_agent_pill_handoff">Action needed</string>
+    <string name="browser_agent_pill_taken_over">Taken over</string>
+    <string name="browser_banner_agent_active">Agent is acting: %1$s</string>
+    <string name="browser_banner_take_over">Take over</string>
+    <string name="browser_banner_handoff_title">Your help needed: %1$s</string>
+    <string name="browser_banner_handoff_done">Done, return to Agent</string>
+    <string name="browser_banner_handoff_cancel">Cancel</string>
+    <string name="browser_banner_taken_over">You took over browser control; Agent has paused.</string>
+    <string name="browser_banner_resume_agent">Resume Agent</string>
+
+    <!-- Browser overflow menu, find & dialogs -->
+    <string name="browser_menu_new_incognito">New incognito tab</string>
+    <string name="browser_menu_find_in_page">Find in page</string>
+    <string name="browser_menu_zoom">Page zoom</string>
+    <string name="browser_menu_dark_web">Dark web pages</string>
+    <string name="browser_menu_block_hijack">Block app hijack</string>
+    <string name="browser_menu_search_engine">Search engine</string>
+    <string name="browser_menu_capture">Capture screen</string>
+    <string name="browser_menu_clear_data">Clear browsing data</string>
+    <string name="browser_data_cleared">Cleared cache, cookies, and history</string>
+    <string name="browser_find_hint">Find in page…</string>
+    <string name="browser_find_prev">Previous match</string>
+    <string name="browser_find_next">Next match</string>
+    <string name="browser_find_close">Close find</string>
+    <string name="browser_error_title">Unable to load this page</string>
+    <string name="browser_error_back_home">Back to Start</string>
+    <string name="browser_ssl_title">Certificate warning</string>
+    <string name="browser_ssl_body">An SSL certificate problem was detected for %1$s (%2$s). Return to safety unless you trust this site.</string>
+    <string name="browser_ssl_cancel">Back to safety</string>
+    <string name="browser_ssl_proceed">Proceed anyway</string>
+    <string name="browser_js_alert_title">Page message</string>
+    <string name="browser_js_confirm_title">Page confirmation</string>
+    <string name="browser_js_prompt_title">Page input</string>
+    <string name="browser_dialog_ok">OK</string>
+    <string name="browser_dialog_cancel">Cancel</string>
+    <string name="browser_dialog_save">Save</string>
+    <string name="browser_deeplink_blocked">Blocked external app launch</string>
+    <string name="browser_external_link_blocked">External scheme not supported: %1$s</string>
+    <string name="browser_fullscreen_exit">Exit fullscreen</string>
 </resources>

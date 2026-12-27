@@ -3,11 +3,14 @@ package com.aos.agent.core.tools
 import com.aos.agent.core.web.BrowserScripts
 import com.aos.agent.core.web.BrowserSession
 import com.aos.agent.core.web.BrowserSessionHolder
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.put
 
 /**
- * 读当前浏览器页的正文。
+ * 读当前（或指定标签页）浏览器页面的正文。
  *
  * **只读**，不点不填不提交，所以 `permission = Auto`。
  *
@@ -24,21 +27,25 @@ class BrowserReadTool(
     override val permission: ToolPermission = ToolPermission.Auto
 
     override val description: String =
-        "读取内置浏览器当前打开页面的正文，返回页面标题、URL 与正文文本。" +
+        "读取内置浏览器当前或指定标签页的正文，返回 tab_id、标题、URL、正文与是否截断。" +
             "只能读已经打开的页面——页面没开时先用 browser_open 打开它。" +
             "页面仍在加载时返回 loading 状态，不会返回空内容冒充成功。"
 
-    override val inputSchema: kotlinx.serialization.json.JsonObject = buildJsonObject {
+    override val inputSchema: JsonObject = buildJsonObject {
         put("type", "object")
         put("properties", buildJsonObject {
             put("max_chars", buildJsonObject {
                 put("type", "integer")
-                put("description", "最多返回多少字符，默认 8000，上限 20000")
+                put("description", "最多返回多少字符，默认 8000，范围 500-20000")
+            })
+            put("tab_id", buildJsonObject {
+                put("type", "string")
+                put("description", "可选，要读取的标签页 ID（来自 browser_tabs / browser_snapshot）；省略则读当前活动标签页")
             })
         })
     }
 
-    override suspend fun execute(args: kotlinx.serialization.json.JsonObject): ToolResult {
+    override suspend fun execute(args: JsonObject): ToolResult {
         val session = sessionProvider()
             ?: return ToolResult.Ok(
                 buildJsonObject {
@@ -55,6 +62,21 @@ class BrowserReadTool(
                     put("content", "")
                 },
             )
+        }
+
+        val maxChars = (args.int("max_chars") ?: DEFAULT_MAX_CHARS).coerceIn(MIN_MAX_CHARS, MAX_MAX_CHARS)
+        val requestedTabId = args.string("tab_id")?.trim()?.takeIf { it.isNotEmpty() }
+        if (requestedTabId != null && requestedTabId != session.activeTabId()) {
+            if (!session.switchTab(requestedTabId)) {
+                return ToolResult.Ok(
+                    buildJsonObject {
+                        put("status", "tab_not_found")
+                        put("tab_id", requestedTabId)
+                        put("detail", "未找到标签页：$requestedTabId，请先用 browser_tabs(action=\"list\") 查看可用标签页")
+                        put("content", "")
+                    },
+                )
+            }
         }
 
         // 页面还在加载时如实报 loading——返回半截正文比明说"还在加载"更糟。
@@ -74,16 +96,18 @@ class BrowserReadTool(
                 return ToolResult.Ok(
                     buildJsonObject {
                         put("status", "error")
+                        session.activeTabId()?.let { put("tab_id", it) }
                         put("detail", outcome.reason)
                         put("content", "")
                     },
                 )
             }
-            val parsed = BrowserScripts.parseRead((outcome as BrowserSession.JsOutcome.Ok).value)
+            val parsed = BrowserScripts.parseRead((outcome as BrowserSession.JsOutcome.Ok).value, maxChars)
             when (parsed) {
                 is BrowserScripts.ReadResult.Failed -> return ToolResult.Ok(
                     buildJsonObject {
                         put("status", "error")
+                        session.activeTabId()?.let { put("tab_id", it) }
                         put("detail", parsed.reason)
                         put("content", "")
                     },
@@ -98,6 +122,7 @@ class BrowserReadTool(
                 is BrowserScripts.ReadResult.Ok -> return ToolResult.Ok(
                     buildJsonObject {
                         put("status", "ok")
+                        session.activeTabId()?.let { put("tab_id", it) }
                         put("url", parsed.url)
                         put("title", parsed.title)
                         put("content", parsed.content)
@@ -110,6 +135,7 @@ class BrowserReadTool(
         return ToolResult.Ok(
             buildJsonObject {
                 put("status", "loading")
+                session.activeTabId()?.let { put("tab_id", it) }
                 put("url", session.currentUrl().orEmpty())
                 put("detail", lastDetail)
                 put("content", "")
@@ -117,7 +143,16 @@ class BrowserReadTool(
         )
     }
 
+    private fun JsonObject.string(key: String): String? =
+        (this[key] as? JsonPrimitive)?.takeIf { it !is kotlinx.serialization.json.JsonNull }?.contentOrNull
+
+    private fun JsonObject.int(key: String): Int? =
+        (this[key] as? JsonPrimitive)?.contentOrNull?.toIntOrNull()
+
     private companion object {
+        const val DEFAULT_MAX_CHARS = BrowserScripts.MAX_CONTENT_CHARS
+        const val MIN_MAX_CHARS = 500
+        const val MAX_MAX_CHARS = 20_000
         const val JS_TIMEOUT_MS = 10_000L
         const val READ_RETRIES = 4
         const val RETRY_INTERVAL_MS = 300L

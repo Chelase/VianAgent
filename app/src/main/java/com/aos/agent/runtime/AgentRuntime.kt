@@ -20,12 +20,18 @@ import com.aos.agent.core.tools.ProcessCommandRunner
 import com.aos.agent.core.tools.ShellTool
 import com.aos.agent.core.tools.SystemInfoTool
 import com.aos.agent.core.tools.BrowserActTool
+import com.aos.agent.core.tools.BrowserHandoffTool
 import com.aos.agent.core.tools.BrowserOpenTool
 import com.aos.agent.core.tools.BrowserReadTool
+import com.aos.agent.core.tools.BrowserSnapshotTool
+import com.aos.agent.core.tools.BrowserTabsTool
 import com.aos.agent.core.tools.Tool
 import com.aos.agent.core.tools.ToolSystem
 import com.aos.agent.core.tools.VehicleBasicTool
 import com.aos.agent.core.tools.WebSearchTool
+import com.aos.agent.core.web.BingChinaSearchProvider
+import com.aos.agent.core.web.CompositeSearchProvider
+import com.aos.agent.core.web.DuckDuckGoSearchProvider
 import com.aos.agent.core.tools.mcp.McpServerConfig
 import com.aos.agent.core.tools.mcp.McpSourceStatus
 import com.aos.agent.core.tools.mcp.McpToolSource
@@ -151,15 +157,22 @@ class AgentRuntime(context: Context) {
             FileReadTool(listOf(toolOutputDir)),
             // 结构化提问：模型拿不准时问用户，不是危险操作，不经过 Ask 闸。
             AskUserTool(askUserChannel),
-            // 联网搜索：只读公开信息，不登录不写回，免确认。
-            WebSearchTool(),
-            // 浏览器：开新页（免确认）；读当前页正文（只读，免确认）；操作页面按动作分级权限。
+            // 联网搜索：必应中国优先、DuckDuckGo 兜底，只读公开信息，免确认。
+            WebSearchTool(
+                provider = CompositeSearchProvider(
+                    listOf(BingChinaSearchProvider(), DuckDuckGoSearchProvider()),
+                ),
+            ),
+            // 浏览器协作工具：开页/读正文/交互元素快照/多标签管理/人工接管/按动作分级操作。
             BrowserOpenTool(
                 navigator = { browserNavigator },
                 isDriveRestricted = { driveRestricted() },
             ),
             BrowserReadTool(),
+            BrowserSnapshotTool(),
             BrowserActTool(),
+            BrowserTabsTool(),
+            BrowserHandoffTool(),
         )
         val registry = SkillRegistry.parseAll(AssetSkillLoader(appContext).load())
         val system = ToolSystem(confirmer = toolConfirmer) { driveRestricted() }

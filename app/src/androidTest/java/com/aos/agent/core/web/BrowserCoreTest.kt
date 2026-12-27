@@ -52,12 +52,16 @@ class BrowserCoreTest {
     }
 
     @Test
-    fun urlGuardStillRejectsInternalAddresses() {
-        assertFalse(UrlGuard.check("https://127.0.0.1/").allowed)
-        assertFalse(UrlGuard.check("https://169.254.169.254/").allowed)
-        assertFalse(UrlGuard.check("https://192.168.0.1/").allowed)
-        assertFalse(UrlGuard.check("http://example.com").allowed)
+    fun urlGuardAllowsHttpAndLanButRejectsCloudMetadataAndNonHttp() {
         assertTrue(UrlGuard.check("https://example.com").allowed)
+        assertTrue(UrlGuard.check("http://example.com").allowed)
+        assertTrue(UrlGuard.check("http://192.168.0.1/").allowed)
+        assertTrue(UrlGuard.check("http://127.0.0.1:8080/").allowed)
+        assertFalse(UrlGuard.check("http://169.254.169.254/").allowed)
+        assertFalse(UrlGuard.check("https://169.254.169.254/").allowed)
+        assertFalse(UrlGuard.check("http://metadata.google.internal/").allowed)
+        assertFalse(UrlGuard.check("file:///etc/passwd").allowed)
+        assertFalse(UrlGuard.check("javascript:alert(1)").allowed)
     }
 
     @Test

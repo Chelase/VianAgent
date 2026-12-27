@@ -4,10 +4,13 @@ import com.aos.agent.core.web.BrowserInput
 import com.aos.agent.core.web.BrowserNavigator
 import com.aos.agent.core.web.BrowserSession
 import com.aos.agent.core.web.BrowserSessionHolder
+import com.aos.agent.core.web.SearchEngine
+import com.aos.agent.core.web.TabOwner
 import com.aos.agent.core.web.UrlGuard
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.add
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.put
@@ -16,12 +19,12 @@ import kotlinx.serialization.json.putJsonArray
 /**
  * 让 Agent 打开一个新页面。
  *
- * **这是 `browser_read` / `browser_act` 的前置**：那两个工具只能操作
+ * **这是 `browser_read` / `browser_snapshot` / `browser_act` 的前置**：那些工具只能操作
  * 已经打开的页面，没有这一步，Agent 就只能等用户手工导航。
  *
  * 权限说明：走 `Auto`（免确认）。开页面不改数据、不提交表单，
- * URL 也必须过 [UrlGuard]（只放行 https 公网）。它唯一的影响是把用户的
- * 浏览器视图切到另一个站——这个代价在车机场景可以接受。
+ * URL 必须过 [UrlGuard]（允许 http/https 及局域网地址，拦截非 http(s) scheme 与云元数据地址）。
+ * 支持 `new_tab = true` 新开 Agent 专属标签页，不覆盖用户当前正在看的标签页。
  *
  * **驾驶态不真加载**：开车时切页是危险动作，界面层会把 URL 记下来，
  * 停车后再打开。本工具照常返回成功，但如实说明"已排队，停车后打开"。
@@ -29,7 +32,7 @@ import kotlinx.serialization.json.putJsonArray
 class BrowserOpenTool(
     private val navigator: () -> BrowserNavigator?,
     private val isDriveRestricted: () -> Boolean = { false },
-    /** 浏览器会话来源：用来判断页面是否已建好。 */
+    /** 浏览器会话来源：用来判断页面是否已建好、获取当前搜索引擎与标签页。 */
     private val sessionProvider: () -> BrowserSession? = { BrowserSessionHolder.current() },
     /** 本机做不出浏览器时的原因（如镜像缺 WebView provider）。 */
     private val unavailableReason: () -> String? = { BrowserSessionHolder.unavailableReason.value },
@@ -43,18 +46,22 @@ class BrowserOpenTool(
     override val permission: ToolPermission = ToolPermission.Auto
 
     override val description: String =
-        "在内置浏览器里打开一个网址。url 可以是完整 https 地址、" +
-            "也可以是域名（如 example.com）；不是网址的文本会当成搜索词。" +
-            "打开后用 browser_read 读页面正文、用 browser_act 操作页面。" +
-            "行驶中不能切页，会先记下来、停车后自动打开。" +
-            "刚打开时页面可能还在加载，browser_read 若返回 loading 就过一会儿再读。"
+        "在内置浏览器里打开一个网址。url 可以是完整 http/https 地址、域名（如 example.com）、" +
+            "局域网地址（如 192.168.1.1:8080）；不是网址的文本会按当前搜索引擎（默认必应中国）搜索。" +
+            "设 new_tab=true 可新建 Agent 标签页打开而不覆盖用户当前标签页。" +
+            "打开后用 browser_read 读正文、用 browser_snapshot 看可交互元素、用 browser_act 操作页面。" +
+            "行驶中不能切页，会先记下来、停车后自动打开。"
 
     override val inputSchema: JsonObject = buildJsonObject {
         put("type", "object")
         put("properties", buildJsonObject {
             put("url", buildJsonObject {
                 put("type", "string")
-                put("description", "要打开的网址或域名，如 https://example.com 或 example.com")
+                put("description", "要打开的网址、域名、局域网地址或搜索词，如 https://example.com、192.168.1.1")
+            })
+            put("new_tab", buildJsonObject {
+                put("type", "boolean")
+                put("description", "是否在新标签页打开（默认 false）。为 true 时保留用户当前标签页，创建 Agent 专属标签页并切换过去")
             })
         })
         putJsonArray("required") { add("url") }
@@ -63,11 +70,23 @@ class BrowserOpenTool(
     override suspend fun execute(args: JsonObject): ToolResult {
         val raw = args.string("url")?.trim().orEmpty()
         if (raw.isEmpty()) return ToolResult.Error("缺少 url 参数")
+        val newTab = args.bool("new_tab") ?: false
 
-        // 安全边界先过守卫再解析：非 https 公网一律不放行。
-        // 搜索词走内置固定端点，不经守卫（与地址栏行为一致）。
-        val resolved = BrowserInput.resolve(raw) ?: return ToolResult.Error("无法解析 url：$raw")
-        if (!resolved.startsWith(BrowserInput.SEARCH_PREFIX)) {
+        // 显式非 http(s) scheme 直接交由 UrlGuard 拒绝，绝不悄悄当成搜索词放行
+        if (hasDisallowedScheme(raw)) {
+            val verdict = UrlGuard.check(raw)
+            return ToolResult.Ok(
+                buildJsonObject {
+                    put("status", "rejected")
+                    put("detail", if (!verdict.allowed) verdict.reason else "仅允许 http/https 协议")
+                    put("url", raw)
+                },
+            )
+        }
+
+        val engine = sessionProvider()?.activeSearchEngine() ?: SearchEngine.DEFAULT
+        val resolved = BrowserInput.resolve(raw, engine) ?: return ToolResult.Error("无法解析 url：$raw")
+        if (!SearchEngine.isSearchUrl(resolved)) {
             val verdict = UrlGuard.check(resolved)
             if (!verdict.allowed) {
                 return ToolResult.Ok(
@@ -80,18 +99,49 @@ class BrowserOpenTool(
             }
         }
 
+        val driving = isDriveRestricted()
         val channel = navigator()
-            ?: return ToolResult.Ok(
+
+        // 停车态 + 请求新开标签页且没有注入导航通道、但会话已就绪时，直接经会话开 Agent 标签页
+        if (channel == null) {
+            val existing = sessionProvider()
+            if (newTab && !driving && existing?.isAttached == true) {
+                return try {
+                    val tabId = existing.openTab(resolved, TabOwner.AGENT, activate = true)
+                    if (tabId != null) {
+                        ToolResult.Ok(
+                            buildJsonObject {
+                                put("status", "ok")
+                                put("url", resolved)
+                                put("foreground", true)
+                                put("new_tab", true)
+                                put("tab_id", tabId)
+                            },
+                        )
+                    } else {
+                        ToolResult.Ok(
+                            buildJsonObject {
+                                put("status", "unavailable")
+                                put("detail", "无法创建新标签页（可能已达标签页上限）")
+                                put("url", resolved)
+                            },
+                        )
+                    }
+                } catch (error: Throwable) {
+                    ToolResult.Error("打开失败：${error.javaClass.simpleName}")
+                }
+            }
+            return ToolResult.Ok(
                 buildJsonObject {
                     put("status", "unavailable")
                     put("detail", "浏览器页不可用，无法打开新页面")
                     put("url", resolved)
                 },
             )
+        }
 
-        val driving = isDriveRestricted()
         return try {
-            val opened = channel.open(resolved, foreground = !driving)
+            val opened = channel.open(resolved, foreground = !driving, newTab = newTab)
             if (!opened) {
                 ToolResult.Ok(
                     buildJsonObject {
@@ -107,6 +157,7 @@ class BrowserOpenTool(
                         put("status", "queued")
                         put("url", resolved)
                         put("foreground", false)
+                        if (newTab) put("new_tab", true)
                         put("detail", "行驶中已记录该网址，停车后自动打开")
                     },
                 )
@@ -130,6 +181,8 @@ class BrowserOpenTool(
                         put("status", "ok")
                         put("url", resolved)
                         put("foreground", true)
+                        if (newTab) put("new_tab", true)
+                        sessionProvider()?.activeTabId()?.let { put("tab_id", it) }
                     },
                 )
             }
@@ -159,8 +212,30 @@ class BrowserOpenTool(
         return sessionProvider()?.isAttached == true
     }
 
+    private fun hasDisallowedScheme(raw: String): Boolean {
+        val lower = raw.lowercase()
+        if (lower.startsWith("http://") || lower.startsWith("https://")) return false
+        if (lower.startsWith("javascript:") || lower.startsWith("data:") ||
+            lower.startsWith("file:") || lower.startsWith("content:") ||
+            lower.startsWith("blob:") || lower.startsWith("about:") ||
+            lower.startsWith("chrome:")
+        ) return true
+        val schemeIdx = lower.indexOf("://")
+        if (schemeIdx > 0) {
+            val scheme = lower.substring(0, schemeIdx)
+            return scheme.all { it.isLetterOrDigit() || it == '+' || it == '-' || it == '.' }
+        }
+        return false
+    }
+
     private fun JsonObject.string(key: String): String? =
         (this[key] as? JsonPrimitive)?.takeIf { it !is kotlinx.serialization.json.JsonNull }?.contentOrNull
+
+    private fun JsonObject.bool(key: String): Boolean? {
+        val primitive = this[key] as? JsonPrimitive ?: return null
+        if (primitive is kotlinx.serialization.json.JsonNull) return null
+        return primitive.booleanOrNull ?: primitive.contentOrNull?.lowercase()?.toBooleanStrictOrNull()
+    }
 
     private companion object {
         const val DEFAULT_AWAIT_SESSION_MS = 8_000L

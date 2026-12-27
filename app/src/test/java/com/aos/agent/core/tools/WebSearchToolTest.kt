@@ -108,4 +108,11 @@ class WebSearchToolTest {
         tool.execute(args("q", null))
         assertEquals("默认应为 8", 8, provider.lastLimit)
     }
+
+    @Test
+    fun defaultConstructorBuildsCompositeProviderWithAutoPermission() {
+        val tool = WebSearchTool()
+        assertEquals("web_search", tool.name)
+        assertEquals(ToolPermission.Auto, tool.permission)
+    }
 }

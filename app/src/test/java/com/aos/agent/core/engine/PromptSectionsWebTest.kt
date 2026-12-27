@@ -66,11 +66,21 @@ class PromptSectionsWebTest {
     }
 
     @Test
+    fun mentionsCollaborativeBrowserToolsAndEgoRules() {
+        val text = rules()
+        assertTrue("应提到 browser_snapshot", text.contains("browser_snapshot"))
+        assertTrue("应提到 @eN 引用", text.contains("@eN"))
+        assertTrue("应提到 browser_tabs", text.contains("browser_tabs"))
+        assertTrue("应提到 browser_handoff", text.contains("browser_handoff"))
+        assertTrue("应提到 user_taken_over 立即停止", text.contains("user_taken_over"))
+    }
+
+    @Test
     fun keepsBrowserRulesWithinBudget() {
         // 提示词增长要受控，否则每轮对话都在烧 token
         val text = rules()
         assertTrue(
-            "浏览器相关规则不应超过 400 字，实际 ${text.length}",
+            "浏览器相关规则不应超过预算，实际 ${text.length}",
             text.length < 1200,
         )
     }

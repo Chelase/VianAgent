@@ -5,6 +5,8 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
@@ -13,14 +15,17 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.platform.app.InstrumentationRegistry
 import com.aos.agent.MainActivity
 import com.aos.agent.R
+import com.aos.agent.core.web.BrowserSessionHolder
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
 /**
- * 内置浏览器页的行为契约。
- *
- * 覆盖：导航项存在、地址栏能编辑、搜索词走搜索、URL 守卫拦截内网地址、
- * 页面离开后 WebView 已释放。
+ * 车机多标签浏览器页的行为契约：
+ * 覆盖 Chrome/Edge 顶部导航工具栏与标签栏、单击内联编辑 Omnibox、
+ * http/LAN 放行与云元数据拦截、跨导航栏切换保留标签与会话、以及页面加载替换起始页。
  */
 class BrowserScreenTest {
 
@@ -39,64 +44,91 @@ class BrowserScreenTest {
         launch().use {
             val context = instrumentation.targetContext
             compose.onAllNodesWithText(context.getString(R.string.nav_browser)).onFirst().performClick()
-            // "浏览器" 同时出现在导航项与页面标题，按出现顺序取第一个
-            compose.onAllNodesWithText(context.getString(R.string.browser_title)).onFirst()
+            compose.onNodeWithContentDescription(context.getString(R.string.browser_back))
                 .assertIsDisplayed()
-            compose.onNodeWithText(context.getString(R.string.browser_back))
+            compose.onNodeWithContentDescription(context.getString(R.string.browser_forward))
                 .assertIsDisplayed()
-            compose.onNodeWithText(context.getString(R.string.browser_forward))
+            compose.onNodeWithContentDescription(context.getString(R.string.browser_reload))
                 .assertIsDisplayed()
-            compose.onNodeWithText(context.getString(R.string.browser_reload))
+            compose.onNodeWithContentDescription(context.getString(R.string.browser_home))
                 .assertIsDisplayed()
+            compose.onNodeWithTag("browser_omnibox").assertIsDisplayed()
+            compose.onNodeWithTag("browser_new_tab").assertIsDisplayed()
+            compose.onNodeWithText(context.getString(R.string.browser_home_title)).assertIsDisplayed()
             capture("browser")
         }
     }
 
     @Test
-    fun addressBarAcceptsInputAndKeepsItWhileTyping() {
+    fun omniboxSingleTapEntersInlineEditAndKeepsDraft() {
         launch().use {
             val context = instrumentation.targetContext
             compose.onAllNodesWithText(context.getString(R.string.nav_browser)).onFirst().performClick()
-            compose.onNodeWithText(context.getString(R.string.browser_edit_url)).performClick()
-            // 输入过程中地址栏的值会变（页面状态回调），草稿不能被冲掉
-            compose.onNodeWithText(context.getString(R.string.browser_address_hint))
-                .performTextInput("example.com")
+            compose.onNodeWithTag("browser_omnibox").performClick()
+            compose.onNodeWithTag("browser_omnibox_input").performTextInput("example.com")
             compose.onNodeWithText("example.com").assertExists()
         }
     }
 
     @Test
-    fun internalAddressesAreRejectedWithReadableReason() {
+    fun cloudMetadataAddressIsRejectedWithReadableReason() {
         launch().use {
             val context = instrumentation.targetContext
             compose.onAllNodesWithText(context.getString(R.string.nav_browser)).onFirst().performClick()
-            compose.onNodeWithText(context.getString(R.string.browser_edit_url)).performClick()
-            compose.onNodeWithText(context.getString(R.string.browser_address_hint))
-                .performTextInput("https://192.168.0.1/")
-            compose.onNodeWithText(context.getString(R.string.action_go)).performClick()
+            compose.onNodeWithTag("browser_omnibox").performClick()
+            compose.onNodeWithTag("browser_omnibox_input").performTextInput("http://169.254.169.254/")
+            compose.onNodeWithTag("browser_omnibox_go").performClick()
             compose.waitForIdle()
-            // 守卫拦住后页面给出原因，而不是白屏或静默失败
-            compose.onAllNodesWithText("禁止直接使用 IP 地址：192.168.0.1")
+            compose.onAllNodesWithText("禁止访问云元数据地址：169.254.169.254")
                 .onFirst()
                 .assertExists()
         }
     }
 
     @Test
-    fun leavingBrowserReleasesWebView() {
-        launch().use { scenario ->
+    fun httpAndLanAddressesAreAcceptedByGuard() {
+        launch().use {
+            val context = instrumentation.targetContext
+            compose.onAllNodesWithText(context.getString(R.string.nav_browser)).onFirst().performClick()
+            compose.onNodeWithTag("browser_omnibox").performClick()
+            compose.onNodeWithTag("browser_omnibox_input").performTextInput("http://192.168.1.1/")
+            compose.onNodeWithTag("browser_omnibox_go").performClick()
+            compose.waitForIdle()
+            // 局域网与 HTTP 放行，不应出现安全守卫拒绝提示
+            assertTrue(
+                compose.onAllNodesWithText("禁止访问云元数据地址", substring = true)
+                    .fetchSemanticsNodes().isEmpty(),
+            )
+            assertTrue(
+                compose.onAllNodesWithText("禁止直接使用 IP 地址", substring = true)
+                    .fetchSemanticsNodes().isEmpty(),
+            )
+        }
+    }
+
+    @Test
+    fun switchingRailPreservesTabsAndSession() {
+        launch().use {
             val context = instrumentation.targetContext
             compose.onAllNodesWithText(context.getString(R.string.nav_browser)).onFirst().performClick()
             compose.waitForIdle()
-            // 离开浏览器页后 WebView 必须已销毁：native 内存不受 maxHeap 限制，
-            // 不释放会持续涨并触发 LMK。所以回到首页后断言会话已断开。
+
+            // 新建第二个标签页
+            compose.onNodeWithTag("browser_new_tab").performClick()
+            compose.waitForIdle()
+            assertEquals(2, BrowserSessionHolder.current()?.listTabs()?.size)
+
+            // 切回首页：会话与多标签应保持存活，不丢失页面状态
             compose.onAllNodesWithText(context.getString(R.string.nav_home)).onFirst().performClick()
             compose.onNodeWithText("AOSAgent").assertIsDisplayed()
             compose.waitForIdle()
-            // 再回浏览器页应能重新初始化，而不是拿一个已销毁的实例
+            assertNotNull("切离浏览器后会话应继续保活", BrowserSessionHolder.current())
+            assertEquals(2, BrowserSessionHolder.current()?.listTabs()?.size)
+
+            // 再回浏览器页应完整保留 2 个标签页与顶栏
             compose.onAllNodesWithText(context.getString(R.string.nav_browser)).onFirst().performClick()
-            compose.onAllNodesWithText(context.getString(R.string.browser_title)).onFirst().assertIsDisplayed()
-            compose.onNodeWithText(context.getString(R.string.browser_reload)).assertIsDisplayed()
+            compose.onNodeWithTag("browser_omnibox").assertIsDisplayed()
+            assertEquals(2, BrowserSessionHolder.current()?.listTabs()?.size)
         }
     }
 
@@ -105,7 +137,7 @@ class BrowserScreenTest {
         launch().use { scenario ->
             val context = instrumentation.targetContext
             compose.onAllNodesWithText(context.getString(R.string.nav_browser)).onFirst().performClick()
-            compose.onAllNodesWithText(context.getString(R.string.browser_title)).onFirst().assertIsDisplayed()
+            compose.onNodeWithTag("browser_omnibox").assertIsDisplayed()
             scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
             compose.onNodeWithText("AOSAgent").assertIsDisplayed()
         }
@@ -116,15 +148,12 @@ class BrowserScreenTest {
         launch().use {
             val context = instrumentation.targetContext
             compose.onAllNodesWithText(context.getString(R.string.nav_browser)).onFirst().performClick()
-            // 首屏是起始页：WebView 那块是黑的，起始页盖在上面
             compose.onNodeWithText(context.getString(R.string.browser_home_title)).assertExists()
 
-            compose.onNodeWithText(context.getString(R.string.browser_edit_url)).performClick()
-            compose.onNodeWithText(context.getString(R.string.browser_address_hint))
-                .performTextInput("https://example.com")
-            compose.onNodeWithText(context.getString(R.string.action_go)).performClick()
+            compose.onNodeWithTag("browser_omnibox").performClick()
+            compose.onNodeWithTag("browser_omnibox_input").performTextInput("https://example.com")
+            compose.onNodeWithTag("browser_omnibox_go").performClick()
 
-            // 加载后起始页撤掉，露出网页内容
             compose.waitUntil(20_000) {
                 compose.onAllNodesWithText(context.getString(R.string.browser_home_title))
                     .fetchSemanticsNodes().isEmpty()
@@ -133,15 +162,12 @@ class BrowserScreenTest {
         }
     }
 
-    /** 视觉取证：与 V6 走查同一套方法，产出可直接核对的截图。 */
     private fun capture(name: String) {
-        val tag = androidx.test.platform.app.InstrumentationRegistry.getArguments().getString("reviewTag") ?: return
+        val tag = InstrumentationRegistry.getArguments().getString("reviewTag") ?: return
         compose.waitForIdle()
         instrumentation.waitForIdleSync()
-        // waitForIdle 只等 Compose；再留一帧给 AAOS 窗口合成器提交画面
         Thread.sleep(350)
         val image = instrumentation.uiAutomation.takeScreenshot() ?: return
-        // 存内部目录：run-as 能直接取，外部目录在多用户车机上权限受限
         val directory = java.io.File(
             instrumentation.targetContext.filesDir,
             "browser-review/$tag",

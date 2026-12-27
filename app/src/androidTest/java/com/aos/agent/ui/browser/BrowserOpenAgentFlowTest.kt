@@ -3,6 +3,7 @@ package com.aos.agent.ui.browser
 import android.content.Intent
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performClick
@@ -128,7 +129,7 @@ class BrowserOpenAgentFlowTest {
                     // 关键断言：Agent 开页后，宿主切到了浏览器页，
                     // 而且 WebView 真的在加载那个地址（会话已登记且有 URL）
                     compose.waitUntil(30_000) {
-                        compose.onAllNodesWithText(context.getString(R.string.browser_reload))
+                        compose.onAllNodesWithTag("browser_omnibox")
                             .fetchSemanticsNodes().isNotEmpty()
                     }
                     assertNotNull("浏览器页应已登记会话", com.aos.agent.core.web.BrowserSessionHolder.current())

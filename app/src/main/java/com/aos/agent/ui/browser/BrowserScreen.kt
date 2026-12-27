@@ -3,30 +3,30 @@ package com.aos.agent.ui.browser
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebView
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -36,337 +36,432 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.aos.agent.R
+import com.aos.agent.core.web.TabOwner
 import com.aos.agent.ui.components.AOSCard
-import com.aos.agent.ui.components.AOSPageHeader
-import com.aos.agent.ui.components.AOSPrimaryButton
-import com.aos.agent.ui.components.AOSSecondaryButton
-import com.aos.agent.ui.components.AOSStatusBadge
-import com.aos.agent.ui.components.AOSStatusTone
-import com.aos.agent.ui.theme.AOSDataText
 import com.aos.agent.ui.theme.AOSSizing
 import com.aos.agent.ui.theme.AOSSpacing
+import kotlinx.coroutines.delay
 
 /**
- * 内置浏览器页。
+ * 车机旗舰级人机共享浏览器（Chrome 标签顶栏 + Edge 起始页与右侧边栏 + Ego 人机协作）。
  *
- * 结构沿用既有页面的范式：卡片式顶栏 + 满宽内容区 + 底部操作条，
- * 全部走既有 token，不硬编码色值与字号。
- *
- * 行驶中由宿主的驾驶遮罩整体盖住（浏览器属 parked app，见 mechanisms/network/web-access.md）。
+ * 布局彻底移除旧版底部悬浮栏与冗余 AOSPageHeader，最大化宽屏网页可视区（约 88% 高度）；
+ * 严守硬件裁剪不变量：容器 `.clipToBounds()` + 每个 WebView `LAYER_TYPE_HARDWARE`（commit c2a9325）。
  */
 @Composable
 fun BrowserScreen(
     viewModel: BrowserViewModel,
     onBackClick: () -> Unit,
     initialUrl: String? = null,
+    initialUrlNewTab: Boolean = false,
     onUrlConsumed: () -> Unit = {},
+    /** 是否显示「← 返回对话」快捷药丸（由对话页点击链接或 Agent 开页进入时开启）。 */
+    showReturnToChat: Boolean = false,
     /** 行驶中：排队中的网址不能加载，等停车后由宿主切进来再打开。 */
     driveRestricted: Boolean = false,
+    /** 浏览器「更多」菜单中的截图回调（替代原先遮挡网页右下角的悬浮截图键）。 */
+    onCapture: (() -> Unit)? = null,
+    /** AI 伴读侧边栏向对话页发送带网页上下文的提问。 */
+    onAskAiAboutPage: ((String) -> Unit)? = null,
 ) {
-    val state by viewModel.state.collectAsStateWithLifecycle()
-    val addressBar by viewModel.addressBar.collectAsStateWithLifecycle()
+    val engineState by viewModel.engineState.collectAsStateWithLifecycle()
+    val preferences by viewModel.preferences.collectAsStateWithLifecycle()
+    val bookmarks by viewModel.bookmarks.collectAsStateWithLifecycle()
+    val history by viewModel.history.collectAsStateWithLifecycle()
+    val quickLinks by viewModel.quickLinks.collectAsStateWithLifecycle()
+    val downloads by viewModel.downloads.collectAsStateWithLifecycle()
     val queuedUrl by viewModel.queuedUrl.collectAsStateWithLifecycle()
+    val sidebarOpen by viewModel.sidebarOpen.collectAsStateWithLifecycle()
+    val sidebarTab by viewModel.sidebarTab.collectAsStateWithLifecycle()
+    val transientNotice by viewModel.transientNotice.collectAsStateWithLifecycle()
     val context = LocalContext.current
 
-    // WebView 必须在页面存在期间活着；离开时显式释放 native 内存
-    DisposableEffect(Unit) {
-        onDispose { viewModel.releaseWebView() }
+    // 绑定当前 Activity Context 以便 HTML <select> 与输入法可用；离页仅解绑 Context，保留 WebView 存活
+    DisposableEffect(context) {
+        viewModel.attachHost(context)
+        onDispose { viewModel.detachHost(context) }
     }
 
-    // 实例在页面首次进入时创建；重建 Activity 复用 ViewModel 里已有的实例
-    LaunchedEffect(Unit) { viewModel.attachWebView(context) }
+    // 全屏视频优先退出全屏；有网页历史时系统 Back 先后退一步，退无可退再交给外壳返回首页
+    BackHandler(enabled = engineState.fullscreenVideo != null) {
+        viewModel.tabManager.exitFullscreen()
+    }
+    BackHandler(enabled = engineState.fullscreenVideo == null && engineState.activeTab?.canGoBack == true) {
+        viewModel.goBack()
+    }
 
-    // 从聊天点链接进来的：加载该 URL。URL 在 WebView 就绪后才加载，否则会丢
-    LaunchedEffect(initialUrl, state) {
+    // 从聊天点链接或 Agent 开页进来的：等引擎就绪后立即消费
+    LaunchedEffect(initialUrl, initialUrlNewTab, engineState.initialized) {
         val url = initialUrl ?: return@LaunchedEffect
-        val ready = state as? BrowserUiState.Ready ?: return@LaunchedEffect
-        if (ready.webView == null) return@LaunchedEffect
-        viewModel.navigate(url)
+        if (!engineState.initialized || engineState.unavailableReason != null) return@LaunchedEffect
+        if (initialUrlNewTab) {
+            viewModel.navigateInNewTab(url, owner = TabOwner.AGENT)
+        } else {
+            viewModel.navigate(url)
+        }
         onUrlConsumed()
     }
 
-    // 行驶中排队的网址：进入浏览器页且 WebView 就绪后打开。
-    // 这里才是唯一真正加载排队网址的地方——宿主只负责切页。
-    // 行驶中不加载：排队是为了停车后自动打开。
-    //
-    // key 用"WebView 是否就绪"而不是整个 state：state 每次进度更新都变，
-    // 用它当 key 会反复重启这个 effect（可能重复 navigate）。
-    val webViewReady = (state as? BrowserUiState.Ready)?.webView != null
-    LaunchedEffect(queuedUrl, webViewReady, driveRestricted) {
+    // 行驶中排队的网址：停车后由浏览器页唯一消费
+    LaunchedEffect(queuedUrl, engineState.initialized, driveRestricted) {
         val queued = queuedUrl ?: return@LaunchedEffect
-        if (driveRestricted) return@LaunchedEffect
-        if (!webViewReady) return@LaunchedEffect
+        if (driveRestricted || !engineState.initialized || engineState.unavailableReason != null) {
+            return@LaunchedEffect
+        }
         viewModel.navigate(queued)
         viewModel.takeQueuedUrl()
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
-            .padding(AOSSizing.safeZone),
-    ) {
-        AOSPageHeader(
-            title = stringResource(R.string.browser_title),
-            subtitle = state.let { if (it is BrowserUiState.Ready) it.title.ifBlank { null } else null },
-            onBackClick = onBackClick,
-        )
-
-        when (val current = state) {
-            is BrowserUiState.Unavailable -> UnavailableNotice(current.reason)
-            else -> {
-                val ready = current as? BrowserUiState.Ready ?: BrowserUiState.Ready()
-                BrowserBody(
-                    viewModel = viewModel,
-                    ready = ready,
-                    addressBar = addressBar,
-                )
-            }
+    // 轻反馈条 2.8 秒后自动淡出
+    val activeSnackbar = engineState.snackbarMessage ?: transientNotice
+    LaunchedEffect(activeSnackbar) {
+        if (activeSnackbar != null) {
+            delay(2_800L)
+            viewModel.dismissSnackbar()
+            viewModel.dismissTransientNotice()
         }
     }
-}
 
-@Composable
-private fun BrowserBody(
-    viewModel: BrowserViewModel,
-    ready: BrowserUiState.Ready,
-    addressBar: String,
-) {
-    var editing by remember { mutableStateOf(false) }
-    // draft 不依赖 addressBar 做 key：地址栏值变化（页面跳转/加载中）会把用户正在输入的内容冲掉
-    var draft by remember { mutableStateOf("") }
+    val frameShape = RoundedCornerShape(AOSSizing.cardCorner)
 
-    fun enterEditing() {
-        draft = addressBar
-        editing = true
-    }
-
-    Column(Modifier.fillMaxSize()) {
-        // 地址栏：点击后进入编辑态，提交后导航
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(vertical = AOSSpacing.sm),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(AOSSpacing.sm),
-        ) {
-            if (editing) {
-                OutlinedTextField(
-                    value = draft,
-                    onValueChange = { draft = it },
-                    modifier = Modifier.weight(1f).heightIn(min = AOSSizing.fieldHeight),
-                    singleLine = true,
-                    shape = RoundedCornerShape(AOSSizing.cardCorner),
-                    textStyle = AOSDataText.standard,
-                    placeholder = {
-                        Text(stringResource(R.string.browser_address_hint), style = MaterialTheme.typography.bodySmall)
-                    },
-                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = ImeAction.Go),
-                    keyboardActions = androidx.compose.foundation.text.KeyboardActions(
-                        onGo = {
-                            viewModel.navigate(draft)
-                            editing = false
-                        },
-                    ),
-                )
-                AOSPrimaryButton(
-                    text = stringResource(R.string.action_go),
-                    onClick = {
-                        viewModel.navigate(draft)
-                        editing = false
-                    },
-                )
-            } else {
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = AOSSizing.fieldHeight)
-                        .clip(RoundedCornerShape(AOSSizing.cardCorner))
-                        .background(MaterialTheme.colorScheme.surfaceVariant)
-                        .androidClickable { enterEditing() }
-                        .padding(horizontal = AOSSpacing.md),
-                    contentAlignment = Alignment.CenterStart,
-                ) {
-                    Text(
-                        text = addressBar.ifBlank { stringResource(R.string.browser_address_hint) },
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = if (addressBar.isBlank()) {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        } else {
-                            MaterialTheme.colorScheme.onSurface
-                        },
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                AOSSecondaryButton(
-                    text = stringResource(R.string.browser_edit_url),
-                    onClick = { enterEditing() },
-                )
-            }
-        }
-
-        // 加载进度：顶细蓝线，不占位跳动
-        Box(Modifier.fillMaxWidth().height(AOSSizing.hairline * 3)) {
-            if (ready.loading) {
-                LinearProgressIndicator(
-                    progress = { ready.progress / 100f },
-                    modifier = Modifier.fillMaxWidth().height(AOSSizing.hairline * 3),
-                )
-            }
-        }
-
-        // 错误条：加载失败给可读原因 + 重试，不白屏
-        if (ready.error != null) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(vertical = AOSSpacing.sm),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(AOSSpacing.sm),
-            ) {
-                AOSStatusBadge(ready.error, AOSStatusTone.ERROR, modifier = Modifier.weight(1f))
-                AOSSecondaryButton(stringResource(R.string.action_retry), viewModel::reload)
-            }
-        }
-
-        // 内容区 v12：全幅直铺，无圆角卡套，WebView 顶天立地
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f)
-                .clipToBounds()
-                .background(androidx.compose.ui.graphics.Color.Black),
-        ) {
-            val webView = ready.webView
-            if (webView == null) {
-                // 实例还没就绪：等 ViewModel 建好（attach 由 LaunchedEffect 触发）
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text(
-                        text = stringResource(R.string.browser_starting),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            } else {
-                WebViewPane(webView)
-                // 还没加载过页面时 WebView 是黑屏，车机上突兀；用起始页盖住
-                if (!ready.hasContent) {
-                    StartPage(onOpen = viewModel::navigate)
-                }
-            }
-        }
-
-        // 底部坞：悬浮中置三键，不再是撑满的三等分布钮
-        Box(Modifier.fillMaxWidth().padding(vertical = AOSSpacing.sm), contentAlignment = Alignment.Center) {
-            Row(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(AOSSizing.badgeCorner))
-                    .background(MaterialTheme.colorScheme.surface)
-                    .border(
-                        width = AOSSizing.borderWidth,
-                        color = MaterialTheme.colorScheme.outlineVariant,
-                        shape = RoundedCornerShape(AOSSizing.badgeCorner),
-                    )
-                    .padding(AOSSpacing.xs),
-                horizontalArrangement = Arrangement.spacedBy(AOSSpacing.xs),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                AOSSecondaryButton(
-                    text = stringResource(R.string.browser_back),
-                    onClick = viewModel::goBack,
-                    enabled = ready.canGoBack,
-                )
-                AOSSecondaryButton(
-                    text = stringResource(R.string.browser_forward),
-                    onClick = viewModel::goForward,
-                    enabled = ready.canGoForward,
-                )
-                AOSSecondaryButton(
-                    text = stringResource(R.string.browser_reload),
-                    onClick = viewModel::reload,
-                )
-            }
-        }
-    }
-}
-
-/**
- * 起始页：WebView 加载任何页面前的封面。
- *
- * 不用卡片堆砌——一行提示 + 一排文字入口就够了。触控目标按车机标准不低于 72dp。
- */
-@Composable
-private fun StartPage(onOpen: (String) -> Unit) {
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background),
-        contentAlignment = Alignment.Center,
+            .clip(frameShape)
+            .background(MaterialTheme.colorScheme.surface)
+            .border(AOSSizing.borderWidth, MaterialTheme.colorScheme.outlineVariant, frameShape),
     ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(AOSSpacing.lg),
-        ) {
-            Text(
-                text = stringResource(R.string.browser_home_title),
-                style = MaterialTheme.typography.headlineSmall,
-                color = MaterialTheme.colorScheme.onBackground,
+        val unavailableReason = engineState.unavailableReason
+        when {
+            unavailableReason != null -> UnavailableNotice(unavailableReason)
+            !engineState.initialized || engineState.activeTab == null -> StartingNotice()
+            else -> {
+                BrowserMainContent(
+                    viewModel = viewModel,
+                    engineState = engineState,
+                    activeTab = engineState.activeTab!!,
+                    preferences = preferences,
+                    bookmarks = bookmarks,
+                    history = history,
+                    quickLinks = quickLinks,
+                    downloads = downloads,
+                    sidebarOpen = sidebarOpen,
+                    sidebarTab = sidebarTab,
+                    showReturnToChat = showReturnToChat,
+                    onBackClick = onBackClick,
+                    onCapture = onCapture,
+                    onAskAiAboutPage = onAskAiAboutPage,
+                )
+            }
+        }
+
+        // 底部轻反馈条
+        if (activeSnackbar != null) {
+            BrowserSnackbarBanner(
+                message = activeSnackbar,
+                onDismiss = {
+                    viewModel.dismissSnackbar()
+                    viewModel.dismissTransientNotice()
+                },
+                modifier = Modifier.align(Alignment.BottomCenter),
             )
-            Text(
-                text = stringResource(R.string.browser_home_hint),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Row(
-                modifier = Modifier.fillMaxWidth().widthIn(max = AOSSizing.contentMaxWidth),
-                horizontalArrangement = Arrangement.spacedBy(AOSSpacing.sm),
-            ) {
-                listOf(
-                    stringResource(R.string.browser_home_duckduckgo) to "https://duckduckgo.com",
-                    stringResource(R.string.browser_home_wikipedia) to "https://zh.wikipedia.org",
-                    stringResource(R.string.browser_home_android) to "https://developer.android.com",
-                ).forEach { (label, url) ->
-                    AOSSecondaryButton(
-                        text = label,
-                        onClick = { onOpen(url) },
-                        modifier = Modifier.weight(1f),
+        }
+
+        // HTML5 全屏视频承载层（覆盖整个浏览器面板）
+        engineState.fullscreenVideo?.let { fs ->
+            FullscreenVideoOverlay(state = fs)
+        }
+
+        // SSL 警告弹窗
+        engineState.sslWarning?.let { warning ->
+            SslWarningDialog(state = warning)
+        }
+
+        // JS alert / confirm / prompt 弹窗
+        engineState.jsDialog?.let { dialog ->
+            JsWebDialog(dialog = dialog)
+        }
+    }
+}
+
+@Composable
+private fun BrowserMainContent(
+    viewModel: BrowserViewModel,
+    engineState: BrowserEngineState,
+    activeTab: TabUiModel,
+    preferences: com.aos.agent.data.store.BrowserPreferences,
+    bookmarks: List<com.aos.agent.data.store.BookmarkItem>,
+    history: List<com.aos.agent.data.store.HistoryItem>,
+    quickLinks: List<com.aos.agent.data.store.QuickLinkItem>,
+    downloads: List<com.aos.agent.data.store.DownloadItem>,
+    sidebarOpen: Boolean,
+    sidebarTab: BrowserSidebarTab,
+    showReturnToChat: Boolean,
+    onBackClick: () -> Unit,
+    onCapture: (() -> Unit)?,
+    onAskAiAboutPage: ((String) -> Unit)?,
+) {
+    var omniboxEditing by remember { mutableStateOf(false) }
+    var omniboxDraft by remember { mutableStateOf(TextFieldValue("")) }
+    var overflowExpanded by remember { mutableStateOf(false) }
+    var addQuickLinkVisible by remember { mutableStateOf(false) }
+
+    // 切换标签页时退出地址栏编辑态
+    LaunchedEffect(activeTab.id) {
+        omniboxEditing = false
+    }
+
+    BackHandler(enabled = omniboxEditing) {
+        omniboxEditing = false
+    }
+
+    val isBookmarked = remember(activeTab.url, bookmarks) {
+        activeTab.hasContent && activeTab.url.isNotBlank() && viewModel.isUrlBookmarked(activeTab.url)
+    }
+
+    fun submitOmnibox(raw: String) {
+        omniboxEditing = false
+        if (raw.isNotBlank()) {
+            viewModel.navigate(raw)
+        }
+    }
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        // 顶部 Chrome/Edge/Ego 双行外壳
+        BrowserTopChrome(
+            tabs = engineState.tabs,
+            activeTab = activeTab,
+            controlState = engineState.controlState,
+            showReturnToChat = showReturnToChat,
+            isBookmarked = isBookmarked,
+            sidebarOpen = sidebarOpen,
+            omniboxEditing = omniboxEditing,
+            omniboxDraft = omniboxDraft,
+            overflowMenuExpanded = overflowExpanded,
+            onSelectTab = viewModel::selectTab,
+            onCloseTab = viewModel::closeTab,
+            onNewTab = { viewModel.newBlankTab(incognito = false) },
+            onReturnToChat = onBackClick,
+            onAgentPillClick = { viewModel.toggleSidebar(BrowserSidebarTab.AI) },
+            onGoBack = viewModel::goBack,
+            onGoForward = viewModel::goForward,
+            onReloadOrStop = viewModel::reloadOrStop,
+            onGoHome = {
+                omniboxEditing = false
+                viewModel.goHome()
+            },
+            onOmniboxStartEdit = {
+                val current = if (activeTab.hasContent) activeTab.url else ""
+                omniboxDraft = TextFieldValue(
+                    text = current,
+                    selection = TextRange(0, current.length),
+                )
+                omniboxEditing = true
+            },
+            onOmniboxDraftChange = { omniboxDraft = it },
+            onOmniboxSubmit = ::submitOmnibox,
+            onOmniboxClear = {
+                if (omniboxDraft.text.isEmpty()) {
+                    omniboxEditing = false
+                } else {
+                    omniboxDraft = TextFieldValue("")
+                }
+            },
+            onToggleBookmark = { viewModel.toggleBookmarkActive() },
+            onToggleDesktopMode = viewModel::toggleDesktopMode,
+            onToggleSidebar = { viewModel.toggleSidebar() },
+            onToggleOverflowMenu = { overflowExpanded = !overflowExpanded },
+            overflowMenuContent = {
+                BrowserOverflowMenu(
+                    expanded = overflowExpanded,
+                    preferences = preferences,
+                    zoomPercent = activeTab.zoomPercent,
+                    hasContent = activeTab.hasContent,
+                    onDismiss = { overflowExpanded = false },
+                    onNewIncognitoTab = { viewModel.newBlankTab(incognito = true) },
+                    onOpenFindInPage = viewModel::openFindInPage,
+                    onZoomIn = viewModel::zoomIn,
+                    onZoomOut = viewModel::zoomOut,
+                    onResetZoom = viewModel::resetZoom,
+                    onToggleDarkWebPages = viewModel::setDarkWebPages,
+                    onToggleBlockHijack = viewModel::setBlockAppHijack,
+                    onSelectSearchEngine = viewModel::selectSearchEngine,
+                    onCapture = onCapture,
+                    onClearData = viewModel::clearBrowsingData,
+                )
+            },
+        )
+
+        // Ego 人机协作横幅（仅在 Agent 活动 / 请求人工接管 / 用户已接管时展开）
+        EgoCollaborationBanner(
+            controlState = engineState.controlState,
+            actionLabel = engineState.agentActionLabel,
+            handoffReason = engineState.handoffReason,
+            onTakeOver = viewModel::userTakeOver,
+            onCompleteHandoff = viewModel::completeHandoff,
+            onCancelHandoff = viewModel::cancelHandoff,
+            onResumeAgent = viewModel::resumeAgentControl,
+        )
+
+        // 主体区：左侧全幅 WebView/起始页/错误页 + 右侧 Edge 风格滑入边栏
+        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+            Row(modifier = Modifier.fillMaxSize()) {
+                // WebView 承载区：必须保留 .clipToBounds() 防止车机硬件合成越界绘制！
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .clipToBounds()
+                        .background(MaterialTheme.colorScheme.background),
+                ) {
+                    val webView = engineState.activeWebView
+                    if (webView != null) {
+                        WebViewPane(webView = webView)
+                    }
+
+                    // 未加载真实网页时覆盖 Edge 风格起始页
+                    if (!activeTab.hasContent) {
+                        BrowserStartPage(
+                            incognito = activeTab.incognito,
+                            searchEngine = preferences.searchEngine,
+                            quickLinks = quickLinks,
+                            bookmarks = bookmarks,
+                            recentHistory = history,
+                            onSearchOrNavigate = { input ->
+                                omniboxEditing = false
+                                viewModel.navigate(input)
+                            },
+                            onSelectSearchEngine = viewModel::selectSearchEngine,
+                            onAddQuickLinkClick = { addQuickLinkVisible = true },
+                            onDeleteQuickLink = viewModel::deleteQuickLink,
+                        )
+                    }
+
+                    // 主文档加载失败或被安全守卫拦截时覆盖 Kiln Porcelain 原生错误页
+                    val pageError = activeTab.error
+                    if (pageError != null) {
+                        BrowserErrorOverlay(
+                            error = pageError,
+                            onRetry = viewModel::reloadOrStop,
+                            onGoHome = viewModel::goHome,
+                        )
+                    }
+
+                    // 页内查找悬浮条
+                    if (engineState.findVisible) {
+                        FindInPageBar(
+                            query = engineState.findQuery,
+                            activeMatch = engineState.findActiveMatch,
+                            totalMatches = engineState.findTotalMatches,
+                            onQueryChange = viewModel::updateFindQuery,
+                            onPrev = { viewModel.findNext(forward = false) },
+                            onNext = { viewModel.findNext(forward = true) },
+                            onClose = viewModel::closeFindInPage,
+                            modifier = Modifier.align(Alignment.TopEnd),
+                        )
+                    }
+                }
+
+                // 右侧滑入边栏（与网页并排，不遮蔽左侧内容）
+                AnimatedVisibility(
+                    visible = sidebarOpen,
+                    enter = slideInHorizontally(initialOffsetX = { it }) + fadeIn(),
+                    exit = slideOutHorizontally(targetOffsetX = { it }) + fadeOut(),
+                ) {
+                    BrowserSidebar(
+                        selectedTab = sidebarTab,
+                        activeTab = activeTab,
+                        bookmarks = bookmarks,
+                        history = history,
+                        downloads = downloads,
+                        onSelectTab = viewModel::selectSidebarTab,
+                        onClose = viewModel::closeSidebar,
+                        onOpenUrl = { url, inNewTab ->
+                            if (inNewTab) viewModel.navigateInNewTab(url) else viewModel.navigate(url)
+                        },
+                        onDeleteBookmark = viewModel::deleteBookmark,
+                        onDeleteHistory = viewModel::deleteHistory,
+                        onClearHistory = viewModel::clearHistory,
+                        onDeleteDownload = viewModel::deleteDownload,
+                        onAskAiAboutPage = { prompt ->
+                            viewModel.closeSidebar()
+                            onAskAiAboutPage?.invoke(prompt)
+                        },
                     )
                 }
             }
+
+            // Omnibox 聚焦输入时的下拉联想覆盖层（悬于主体区顶部）
+            if (omniboxEditing && omniboxDraft.text.isNotBlank()) {
+                OmniboxSuggestionsDropdown(
+                    query = omniboxDraft.text,
+                    engine = preferences.searchEngine,
+                    bookmarks = bookmarks,
+                    history = history,
+                    onSelect = ::submitOmnibox,
+                    onDismiss = { omniboxEditing = false },
+                    modifier = Modifier.align(Alignment.TopCenter),
+                )
+            }
         }
+    }
+
+    if (addQuickLinkVisible) {
+        AddQuickLinkDialog(
+            onDismiss = { addQuickLinkVisible = false },
+            onSave = { title, url ->
+                addQuickLinkVisible = false
+                viewModel.addQuickLink(title, url)
+            },
+        )
     }
 }
 
 /**
  * Compose ↔ WebView 桥接。
-     *
-     * `AndroidView` 的 factory 只创建一次；`update` 里不做事——WebView 是有状态的对象，
-     * 重组时重建会丢页面状态。
-     *
-     * 实例由 ViewModel 创建（探测可用性时顺带就建好了），这里只负责把它交给 AndroidView。
-     */
+ *
+ * 使用 `key(webView)` 保证切标签或休眠恢复后绑定最新存活实例；
+ * 挂载前先从旧父容器摘除、卸载时同步摘除，彻底杜绝 `child already has a parent` 崩溃；
+ * 强制 `LAYER_TYPE_HARDWARE` 防止车机越界覆盖左侧导航轨或顶栏（commit c2a9325）。
+ */
 @Composable
 private fun WebViewPane(webView: WebView) {
-    AndroidView(
-        modifier = Modifier.fillMaxSize(),
-        factory = {
-            webView.apply {
-                layoutParams = ViewGroup.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                )
-                // 车机上 WebView 的绘制会忽略裁剪、把整个窗口涂白（导航栏/标题/地址栏都被盖住）。
-                // 硬件离屏层让它只能画在自己的边界内。
-                setLayerType(View.LAYER_TYPE_HARDWARE, null)
-            }
-        },
-    )
+    key(webView) {
+        AndroidView(
+            modifier = Modifier.fillMaxSize(),
+            factory = {
+                (webView.parent as? ViewGroup)?.removeView(webView)
+                webView.apply {
+                    layoutParams = ViewGroup.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                    )
+                    setLayerType(View.LAYER_TYPE_HARDWARE, null)
+                }
+            },
+            onRelease = { view ->
+                (view.parent as? ViewGroup)?.removeView(view)
+            },
+        )
+    }
 }
 
-/** provider 缺失时的降级说明——能力缺失就明说，不留死控件。 */
+@Composable
+private fun StartingNotice() {
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Text(
+            text = stringResource(R.string.browser_starting),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
 @Composable
 private fun UnavailableNotice(reason: String) {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -390,7 +485,3 @@ private fun UnavailableNotice(reason: String) {
         }
     }
 }
-
-/** 让 Box 可点击。用独立名字避免与 Material 的 clickable 扩展混淆。 */
-private fun Modifier.androidClickable(onClick: () -> Unit): Modifier =
-    this.clickable(onClick = onClick)

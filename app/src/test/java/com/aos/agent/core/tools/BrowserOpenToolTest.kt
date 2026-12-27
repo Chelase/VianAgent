@@ -2,8 +2,9 @@ package com.aos.agent.core.tools
 
 import com.aos.agent.core.web.BrowserNavigator
 import com.aos.agent.core.web.BrowserSession
+import com.aos.agent.core.web.SearchEngine
+import com.aos.agent.core.web.TabOwner
 import kotlinx.coroutines.test.runTest
-import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
@@ -14,37 +15,62 @@ import org.junit.Test
 /**
  * `browser_open` 的行为契约。
  *
- * 四件事要守住：
- * - **URL 守卫不可绕过**：内网/回环/IP 字面量一律拒绝；
+ * 重点守住五件事：
+ * - **URL 策略**：放行 http/https 与局域网地址，拦住云元数据与非 http(s) scheme；
+ * - **搜索引擎**：默认必应中国，且跟随当前会话选中的搜索引擎；
+ * - **新标签页**：`new_tab=true` 透传给导航通道或直接新建 Agent 标签页；
  * - **驾驶态不切页**：只排队，停车后才真打开，且状态是 `queued` 不是 `ok`；
- * - **等页面建好**：开页是异步的，不等就返回会让模型紧接着读却读到"浏览器没开"；
- * - **不吞异常**：通道缺失如实报 unavailable，不假装成功。
+ * - **等页面建好 & 不吞异常**：异步等待会话就绪，通道缺失如实报 unavailable。
  */
 class BrowserOpenToolTest {
 
-    /** 记录调用参数的假通道。 */
+    private data class OpenCall(val url: String, val foreground: Boolean, val newTab: Boolean)
+
+    /** 记录调用参数的假通道（同时覆盖 2 参与 3 参入口）。 */
     private class FakeNavigator(
         private val result: Boolean = true,
     ) : BrowserNavigator {
-        val calls = mutableListOf<Pair<String, Boolean>>()
+        val calls = mutableListOf<OpenCall>()
 
         override suspend fun open(url: String, foreground: Boolean): Boolean {
-            calls += url to foreground
+            calls += OpenCall(url, foreground, newTab = false)
+            return result
+        }
+
+        override suspend fun open(url: String, foreground: Boolean, newTab: Boolean): Boolean {
+            calls += OpenCall(url, foreground, newTab)
             return result
         }
     }
 
-    /** 假会话：模拟浏览器页已建好。 */
-    private class FakeSession(override val isAttached: Boolean = true) : BrowserSession {
+    /** 假会话：模拟浏览器页已建好，可自定义搜索引擎与开新标签页记录。 */
+    private class FakeSession(
+        override val isAttached: Boolean = true,
+        private val engine: SearchEngine = SearchEngine.DEFAULT,
+        private val activeId: String? = "tab-1",
+    ) : BrowserSession {
         override val isLoading: Boolean = false
+        val openedTabs = mutableListOf<Triple<String, TabOwner, Boolean>>()
+
         override fun currentUrl(): String? = "https://example.com"
         override fun currentTitle(): String? = "T"
+        override fun activeSearchEngine(): SearchEngine = engine
+        override fun activeTabId(): String? = activeId
+
+        override suspend fun openTab(url: String, owner: TabOwner, activate: Boolean): String {
+            openedTabs += Triple(url, owner, activate)
+            return "agent-tab-${openedTabs.size}"
+        }
+
         override suspend fun evaluate(script: String, timeoutMillis: Long) =
             BrowserSession.JsOutcome.Ok("{}")
     }
 
-    private fun args(url: String): kotlinx.serialization.json.JsonObject =
-        buildJsonObject { put("url", url) }
+    private fun args(url: String, newTab: Boolean? = null): kotlinx.serialization.json.JsonObject =
+        buildJsonObject {
+            put("url", url)
+            if (newTab != null) put("new_tab", newTab)
+        }
 
     @Test
     fun opensPublicHttpsUrlInForegroundWhenParked() = runTest {
@@ -55,7 +81,8 @@ class BrowserOpenToolTest {
         assertEquals("ok", fields["status"]?.jsonPrimitive?.content)
         assertEquals("https://example.com/page", fields["url"]?.jsonPrimitive?.content)
         assertEquals(true, fields["foreground"]?.jsonPrimitive?.content?.toBoolean())
-        assertEquals(listOf("https://example.com/page" to true), navigator.calls)
+        assertEquals("tab-1", fields["tab_id"]?.jsonPrimitive?.content)
+        assertEquals(listOf(OpenCall("https://example.com/page", foreground = true, newTab = false)), navigator.calls)
     }
 
     @Test
@@ -64,11 +91,8 @@ class BrowserOpenToolTest {
         val tool = BrowserOpenTool({ navigator }, { true }, { FakeSession() })
         val result = tool.execute(args("https://example.com"))
         val fields = (result as ToolResult.Ok).fields
-        // 驾驶态：状态是 queued，不是 ok——不能让模型以为已经打开
         assertEquals("queued", fields["status"]?.jsonPrimitive?.content)
-        // 通道收到的是后台请求
-        assertEquals(listOf("https://example.com" to false), navigator.calls)
-        // 且如实说明是排队的，不让模型以为已经打开
+        assertEquals(listOf(OpenCall("https://example.com", foreground = false, newTab = false)), navigator.calls)
         assertTrue(
             "应说明停车后才打开：${fields["detail"]?.jsonPrimitive?.content}",
             fields["detail"]?.jsonPrimitive?.content?.contains("停车") == true,
@@ -80,45 +104,110 @@ class BrowserOpenToolTest {
         val navigator = FakeNavigator()
         val tool = BrowserOpenTool({ navigator }, { false }, { FakeSession() })
         tool.execute(args("example.com"))
-        assertEquals(listOf("https://example.com" to true), navigator.calls)
+        assertEquals(listOf(OpenCall("https://example.com", foreground = true, newTab = false)), navigator.calls)
     }
 
     @Test
-    fun treatsNonUrlTextAsSearchQuery() = runTest {
+    fun treatsNonUrlTextAsSearchQueryUsingBingChinaDefault() = runTest {
         val navigator = FakeNavigator()
         val tool = BrowserOpenTool({ navigator }, { false }, { FakeSession() })
         tool.execute(args("今天天气怎么样"))
-        val url = navigator.calls.single().first
-        assertTrue("应是搜索链接：$url", url.startsWith("https://duckduckgo.com/?q="))
+        val url = navigator.calls.single().url
+        assertTrue("默认应使用必应中国搜索：$url", url.startsWith("https://cn.bing.com/search?q="))
     }
 
     @Test
-    fun rejectsInternalAddress() = runTest {
+    fun respectsActiveSearchEngineFromSession() = runTest {
         val navigator = FakeNavigator()
-        val tool = BrowserOpenTool({ navigator }, { false }, { FakeSession() })
-        val result = tool.execute(args("https://192.168.0.1/"))
-        val fields = (result as ToolResult.Ok).fields
-        assertEquals("rejected", fields["status"]?.jsonPrimitive?.content)
-        // 拒绝时不能真去打开
-        assertTrue(navigator.calls.isEmpty())
+        val session = FakeSession(engine = SearchEngine.BAIDU)
+        val tool = BrowserOpenTool({ navigator }, { false }, { session })
+        tool.execute(args("车机导航"))
+        val url = navigator.calls.single().url
+        assertTrue("应跟随会话的百度搜索引擎：$url", url.startsWith("https://www.baidu.com/s?wd="))
     }
 
     @Test
-    fun rejectsLoopbackAddress() = runTest {
-        val navigator = FakeNavigator()
-        val tool = BrowserOpenTool({ navigator }, { false }, { FakeSession() })
-        val result = tool.execute(args("https://127.0.0.1/"))
-        assertEquals("rejected", (result as ToolResult.Ok).fields["status"]?.jsonPrimitive?.content)
-        assertTrue(navigator.calls.isEmpty())
-    }
-
-    @Test
-    fun rejectsPlainHttp() = runTest {
+    fun allowsPlainHttpUrl() = runTest {
         val navigator = FakeNavigator()
         val tool = BrowserOpenTool({ navigator }, { false }, { FakeSession() })
         val result = tool.execute(args("http://example.com"))
-        assertEquals("rejected", (result as ToolResult.Ok).fields["status"]?.jsonPrimitive?.content)
-        assertTrue(navigator.calls.isEmpty())
+        val fields = (result as ToolResult.Ok).fields
+        assertEquals("ok", fields["status"]?.jsonPrimitive?.content)
+        assertEquals(listOf(OpenCall("http://example.com", foreground = true, newTab = false)), navigator.calls)
+    }
+
+    @Test
+    fun allowsLanAndLoopbackAddresses() = runTest {
+        val navigator = FakeNavigator()
+        val tool = BrowserOpenTool({ navigator }, { false }, { FakeSession() })
+
+        val lanResult = tool.execute(args("192.168.1.10:8080"))
+        assertEquals("ok", (lanResult as ToolResult.Ok).fields["status"]?.jsonPrimitive?.content)
+        assertEquals("http://192.168.1.10:8080", navigator.calls[0].url)
+
+        val loopbackResult = tool.execute(args("http://127.0.0.1:8000/status"))
+        assertEquals("ok", (loopbackResult as ToolResult.Ok).fields["status"]?.jsonPrimitive?.content)
+        assertEquals("http://127.0.0.1:8000/status", navigator.calls[1].url)
+
+        val localhostResult = tool.execute(args("localhost:3000"))
+        assertEquals("ok", (localhostResult as ToolResult.Ok).fields["status"]?.jsonPrimitive?.content)
+        assertEquals("http://localhost:3000", navigator.calls[2].url)
+    }
+
+    @Test
+    fun rejectsCloudMetadataEndpoints() = runTest {
+        val navigator = FakeNavigator()
+        val tool = BrowserOpenTool({ navigator }, { false }, { FakeSession() })
+
+        val aws = tool.execute(args("http://169.254.169.254/latest/meta-data/"))
+        assertEquals("rejected", (aws as ToolResult.Ok).fields["status"]?.jsonPrimitive?.content)
+
+        val gcp = tool.execute(args("http://metadata.google.internal/computeMetadata/v1/"))
+        assertEquals("rejected", (gcp as ToolResult.Ok).fields["status"]?.jsonPrimitive?.content)
+
+        assertTrue("云元数据地址绝不能放行", navigator.calls.isEmpty())
+    }
+
+    @Test
+    fun rejectsNonHttpSchemes() = runTest {
+        val navigator = FakeNavigator()
+        val tool = BrowserOpenTool({ navigator }, { false }, { FakeSession() })
+
+        val fileResult = tool.execute(args("file:///etc/hosts"))
+        assertEquals("rejected", (fileResult as ToolResult.Ok).fields["status"]?.jsonPrimitive?.content)
+
+        val jsResult = tool.execute(args("javascript:alert(1)"))
+        assertEquals("rejected", (jsResult as ToolResult.Ok).fields["status"]?.jsonPrimitive?.content)
+
+        val ftpResult = tool.execute(args("ftp://example.com/archive.zip"))
+        assertEquals("rejected", (ftpResult as ToolResult.Ok).fields["status"]?.jsonPrimitive?.content)
+
+        assertTrue("非 http/https 协议绝不能放行", navigator.calls.isEmpty())
+    }
+
+    @Test
+    fun newTabForwardsFlagToNavigatorWithoutOverwritingUserTab() = runTest {
+        val navigator = FakeNavigator()
+        val session = FakeSession(activeId = "agent-tab-2")
+        val tool = BrowserOpenTool({ navigator }, { false }, { session })
+        val result = tool.execute(args("https://example.com/docs", newTab = true))
+        val fields = (result as ToolResult.Ok).fields
+        assertEquals("ok", fields["status"]?.jsonPrimitive?.content)
+        assertEquals(true, fields["new_tab"]?.jsonPrimitive?.content?.toBoolean())
+        assertEquals("agent-tab-2", fields["tab_id"]?.jsonPrimitive?.content)
+        assertEquals(listOf(OpenCall("https://example.com/docs", foreground = true, newTab = true)), navigator.calls)
+    }
+
+    @Test
+    fun newTabFallsBackToSessionOpenTabWhenNavigatorIsAbsent() = runTest {
+        val session = FakeSession(isAttached = true)
+        val tool = BrowserOpenTool({ null }, { false }, { session })
+        val result = tool.execute(args("https://example.com/new", newTab = true))
+        val fields = (result as ToolResult.Ok).fields
+        assertEquals("ok", fields["status"]?.jsonPrimitive?.content)
+        assertEquals("agent-tab-1", fields["tab_id"]?.jsonPrimitive?.content)
+        assertEquals(true, fields["new_tab"]?.jsonPrimitive?.content?.toBoolean())
+        assertEquals(listOf(Triple("https://example.com/new", TabOwner.AGENT, true)), session.openedTabs)
     }
 
     @Test
@@ -148,8 +237,6 @@ class BrowserOpenToolTest {
 
     @Test
     fun reportsLoadingWhenPageHasNotBeenCreatedYet() = runTest {
-        // 页面还没建好时如实报 loading：不然模型紧接着 browser_read 会拿到 no_session，
-        // 然后反复调 browser_open 触发工具循环保护。
         val navigator = FakeNavigator()
         val tool = BrowserOpenTool(
             navigator = { navigator },
@@ -160,13 +247,11 @@ class BrowserOpenToolTest {
         val result = tool.execute(args("https://example.com"))
         val fields = (result as ToolResult.Ok).fields
         assertEquals("loading", fields["status"]?.jsonPrimitive?.content)
-        // 网址已经发出去了，只是页面还没就绪
-        assertEquals(listOf("https://example.com" to true), navigator.calls)
+        assertEquals(listOf(OpenCall("https://example.com", foreground = true, newTab = false)), navigator.calls)
     }
 
     @Test
     fun reportsUnavailableWhenDeviceHasNoBrowserSupport() = runTest {
-        // 镜像缺 WebView provider 时等再久也没用，要立刻如实说明，不能让模型干等
         val navigator = FakeNavigator()
         val tool = BrowserOpenTool(
             navigator = { navigator },
@@ -186,7 +271,6 @@ class BrowserOpenToolTest {
 
     @Test
     fun permissionIsAutoSoOpeningDoesNotNeedConfirmation() {
-        // 开页面不改数据，URL 也过了守卫——不该弹确认框打扰用户
         assertEquals(
             ToolPermission.Auto,
             BrowserOpenTool({ null }, { false }).permission,

@@ -9,19 +9,10 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
- * 浏览器会话控制器：WebView 的持有者 + JS 注入封装。
+ * 浏览器会话控制器：单 WebView 的持有者 + JS 注入封装。
  *
- * 设计要点（都是踩坑得来的）：
- *
- * 1. **主线程**：WebView 的所有方法必须在创建它的线程调用，否则抛异常。
- * 2. **显式释放**：WebView 内存主要在 native 侧，不受 `maxHeap` 限制，
- *    不 `destroy()` 会持续涨并触发 LMK。离开页面必须 `destroy()` + 清引用。
- * 3. **注入串行化**：多个 JS 注入并发会互相穿插，页面上下文被搞乱，用 Mutex 串起来。
- * 4. **不用 addJavascriptInterface**：它把宿主对象直接暴露给任意页面。
- *    页面要回调宿主只能用 `addWebMessageListener` + origin 校验。
- *
- * **不设 WebViewClient**：页面状态回调（加载中/失败/标题）由 UI 层的 ViewModel 挂，
- * 否则两处都会设 client，互相覆盖——后设的那个赢，另一边的回调全丢。
+ * 保留供单页测试与工具方法（[decodeJsResult] / [describeError]）复用；
+ * 生产多标签页生命周期由 UI 层的 `BrowserTabManager` 直接实现 [BrowserSession]。
  */
 class BrowserController : BrowserSession {
 
@@ -35,12 +26,7 @@ class BrowserController : BrowserSession {
     /**
      * 当前页 URL 与标题的缓存。
      *
-     * **不能直接读 `webView.url`**：那是 WebView 方法，非主线程调用会抛
-     * "A WebView method was called on thread ..."。Agent 工具在 runtime
-     * 的协程里读 URL，不一定在主线程。
-     *
-     * 也不用 `runBlocking + withContext(Main)` 绕——从主线程调用会挂死
-     * （主线程等自己）。所以由主线程的 WebViewClient 回调把值同步过来。
+     * WebView 的方法只能在主线程调用，因此由主线程的 WebViewClient 回调同步过来。
      */
     @Volatile
     private var pageUrl: String? = null
@@ -76,11 +62,6 @@ class BrowserController : BrowserSession {
      * 执行 JS 并取回结果。
      *
      * 失败返回结构化原因，不抛异常——调用方（Agent 工具）需要把原因如实转述给模型。
-     *
-     * **WebView 调用必须切到主线程**：Agent 工具跑在 runtime 的协程里，
-     * 那个线程不是 WebView 的创建线程，直接调会抛
-     * "A WebView method was called on thread ..."。所以这里把 WebView 调用
-     * 派发到主线程，等待仍在调用方线程——不在主线程上阻塞。
      */
     override suspend fun evaluate(script: String, timeoutMillis: Long): BrowserSession.JsOutcome {
         val target = webView ?: return BrowserSession.JsOutcome.Failed("浏览器页未打开")
@@ -97,6 +78,44 @@ class BrowserController : BrowserSession {
                 BrowserSession.JsOutcome.Failed("${error.javaClass.simpleName}: ${error.message}")
             }
         }
+    }
+
+    override suspend fun goBack(): Boolean {
+        val target = webView ?: return false
+        return runCatching {
+            withContext(Dispatchers.Main) {
+                if (target.canGoBack()) {
+                    target.goBack()
+                    true
+                } else {
+                    false
+                }
+            }
+        }.getOrDefault(false)
+    }
+
+    override suspend fun goForward(): Boolean {
+        val target = webView ?: return false
+        return runCatching {
+            withContext(Dispatchers.Main) {
+                if (target.canGoForward()) {
+                    target.goForward()
+                    true
+                } else {
+                    false
+                }
+            }
+        }.getOrDefault(false)
+    }
+
+    override suspend fun reload(): Boolean {
+        val target = webView ?: return false
+        return runCatching {
+            withContext(Dispatchers.Main) {
+                target.reload()
+                true
+            }
+        }.getOrDefault(false)
     }
 
     /** 释放 WebView。必须显式调用——native 内存不受 maxHeap 限制。 */

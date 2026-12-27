@@ -96,6 +96,7 @@ class MainActivity : ComponentActivity() {
 
     private lateinit var voiceController: VoiceController
     private lateinit var voiceSettingsStore: VoiceSettingsStore
+    private lateinit var browserViewModel: BrowserViewModel
     private val uxRestrictions by lazy { CarUxRestrictionsReader(this) }
 
     /**
@@ -123,7 +124,7 @@ class MainActivity : ComponentActivity() {
         val localeController = AppLocaleController(localeStoreFor(this))
         val systemInfoProvider = SystemInfoProvider(AndroidSystemInfoReader(this))
         // 浏览器会话同样挂 ViewModel：重建 Activity 时 WebView 不重复创建、页面不丢
-        val browserViewModel = ViewModelProvider(this)[BrowserViewModel::class.java]
+        browserViewModel = ViewModelProvider(this)[BrowserViewModel::class.java]
 
         voiceSettingsStore = VoiceSettingsStore(this)
         // 识别器与 TTS 都绑定主线程与 Activity 生命周期，随 Activity 创建/释放
@@ -184,6 +185,13 @@ class MainActivity : ComponentActivity() {
         if (intent?.getBooleanExtra(EXTRA_VOICE_WAKE, false) == true) wakeRequested.value = true
     }
 
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (::browserViewModel.isInitialized) {
+            browserViewModel.onTrimMemory(level)
+        }
+    }
+
     override fun onDestroy() {
         voiceController.release()
         uxRestrictions.close()
@@ -220,7 +228,23 @@ private fun AOSAgentApp(
         var returnDestination by rememberSaveable { mutableStateOf<Destination?>(null) }
         // 待加载的 URL：切到浏览器页后由 BrowserScreen 消费
         var pendingUrl by rememberSaveable { mutableStateOf<String?>(null) }
+        var pendingUrlNewTab by rememberSaveable { mutableStateOf(false) }
+        // 从浏览器 AI 伴读侧边栏带入对话页的提问
+        var pendingChatPrompt by rememberSaveable { mutableStateOf<String?>(null) }
         val pageStateHolder = rememberSaveableStateHolder()
+
+        // WebView <input type="file"> 文件选择器回调绑定
+        val fileChooserLauncher = rememberLauncherForActivityResult(
+            ActivityResultContracts.StartActivityForResult(),
+        ) { result ->
+            browserViewModel.onFileChooserResult(result.resultCode, result.data)
+        }
+        DisposableEffect(browserViewModel, fileChooserLauncher) {
+            browserViewModel.registerFileChooser { intent ->
+                runCatching { fileChooserLauncher.launch(intent) }.isSuccess
+            }
+            onDispose { browserViewModel.registerFileChooser(null) }
+        }
         val settingsDraft = remember { SettingsDraft() }
         val restriction by driveRestriction.collectAsStateWithLifecycle()
         val driveDiagnostics by driveDiagnostics.collectAsStateWithLifecycle()
@@ -241,7 +265,27 @@ private fun AOSAgentApp(
             com.aos.agent.ui.browser.BrowserNavigatorAdapter(
                 showForeground = { url ->
                     // 停车：切到浏览器页并加载，用户能看到加载过程
-                    pendingUrl = url
+                    if (browserViewModel.engineState.value.initialized &&
+                        browserViewModel.engineState.value.unavailableReason == null
+                    ) {
+                        browserViewModel.navigate(url)
+                    } else {
+                        pendingUrl = url
+                        pendingUrlNewTab = false
+                    }
+                    returnDestination = Destination.Chat
+                    destination = Destination.Browser
+                },
+                showForegroundNewTab = { url ->
+                    // 停车且 Agent 请求开新标签：不覆盖用户当前阅读页
+                    if (browserViewModel.engineState.value.initialized &&
+                        browserViewModel.engineState.value.unavailableReason == null
+                    ) {
+                        browserViewModel.navigateInNewTab(url, owner = com.aos.agent.core.web.TabOwner.AGENT)
+                    } else {
+                        pendingUrl = url
+                        pendingUrlNewTab = true
+                    }
                     returnDestination = Destination.Chat
                     destination = Destination.Browser
                 },
@@ -292,7 +336,17 @@ private fun AOSAgentApp(
             val driveMaskUp = driveRestricted && destination != Destination.Home
             // 遮罩覆盖导航和页面；底页保留组合但从无障碍树隐藏。
             Box(modifier = if (driveMaskUp) Modifier.semantics { hideFromAccessibility() } else Modifier) {
-                AOSAppShell(destination, driveRestricted, onNavigate = { destination = it }, onCapture = onCapture) {
+                AOSAppShell(
+                    destination = destination,
+                    driveRestricted = driveRestricted,
+                    onNavigate = { target ->
+                        if (target != Destination.Browser || destination != Destination.Chat) {
+                            returnDestination = null
+                        }
+                        destination = target
+                    },
+                    onCapture = onCapture,
+                ) {
                     // 宿主始终在组合中，rail 切页不会取消请求或留下已释放的语音回调。
                     ChatConsole(
                         runtime = runtime,
@@ -300,12 +354,15 @@ private fun AOSAgentApp(
                         visible = destination == Destination.Chat,
                         driveRestricted = driveRestricted,
                         pageStateHolder = pageStateHolder,
+                        pendingPrompt = pendingChatPrompt,
+                        onPendingPromptConsumed = { pendingChatPrompt = null },
                         onBackClick = { destination = Destination.Home },
                         onOpenSettings = { destination = Destination.Settings },
                         onOpenLink = { url ->
                             // 栈式：记下来源页，返回时回聊天而不是首页
                             returnDestination = Destination.Chat
                             pendingUrl = url
+                            pendingUrlNewTab = false
                             destination = Destination.Browser
                         },
                     )
@@ -336,8 +393,19 @@ private fun AOSAgentApp(
                                 Destination.Browser -> BrowserScreen(
                                     viewModel = browserViewModel,
                                     initialUrl = pendingUrl,
-                                    onUrlConsumed = { pendingUrl = null },
+                                    initialUrlNewTab = pendingUrlNewTab,
+                                    onUrlConsumed = {
+                                        pendingUrl = null
+                                        pendingUrlNewTab = false
+                                    },
+                                    showReturnToChat = returnDestination == Destination.Chat,
                                     driveRestricted = driveRestricted,
+                                    onCapture = onCapture,
+                                    onAskAiAboutPage = { prompt ->
+                                        pendingChatPrompt = prompt
+                                        returnDestination = null
+                                        destination = Destination.Chat
+                                    },
                                     onBackClick = {
                                         // 栈式返回：从聊天进来的回聊天，其他来源回首页
                                         val back = returnDestination ?: Destination.Home
@@ -386,6 +454,8 @@ private fun ChatConsole(
     visible: Boolean,
     driveRestricted: Boolean,
     pageStateHolder: SaveableStateHolder,
+    pendingPrompt: String?,
+    onPendingPromptConsumed: () -> Unit,
     onBackClick: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenLink: (String) -> Unit,
@@ -456,6 +526,16 @@ private fun ChatConsole(
             status = runtime.status()
             voice.refreshAvailability()
         }
+    }
+
+    // 来自浏览器 AI 伴读侧边栏的提问：切入对话页后自动刷新运行时并提交
+    LaunchedEffect(pendingPrompt, visible, busy) {
+        val prompt = pendingPrompt ?: return@LaunchedEffect
+        if (!visible || busy) return@LaunchedEffect
+        onPendingPromptConsumed()
+        runtime.refresh()
+        status = runtime.status()
+        submit(prompt)
     }
 
     // 每次重组都重绑，避免回调里留住上一轮的 entries / busy

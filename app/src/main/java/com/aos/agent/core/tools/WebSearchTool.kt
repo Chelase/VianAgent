@@ -1,5 +1,7 @@
 package com.aos.agent.core.tools
 
+import com.aos.agent.core.web.BingChinaSearchProvider
+import com.aos.agent.core.web.CompositeSearchProvider
 import com.aos.agent.core.web.DuckDuckGoSearchProvider
 import com.aos.agent.core.web.SearchProvider
 import com.aos.agent.core.web.searchResultsToJson
@@ -16,12 +18,15 @@ import kotlinx.serialization.json.putJsonArray
  *
  * 只读公开信息，不登录、不写回，所以 `permission = Auto`。
  *
- * 结果里只有标题/摘要/链接，**没有正文**——正文要另一个工具按 URL 取。
+ * 默认优先使用必应中国（国内直连稳定），失败时自动回退 DuckDuckGo。
+ * 结果里只有标题/摘要/链接，**没有正文**——正文要配合 `browser_open` + `browser_read` 读取。
  * 搜索源用的是给浏览器用的 html 端点（不是官方 API），结构会变；
  * 解析失败时如实报"结构变化"，不能返回空列表冒充"没搜到"。
  */
 class WebSearchTool(
-    private val provider: SearchProvider = DuckDuckGoSearchProvider(),
+    private val provider: SearchProvider = CompositeSearchProvider(
+        listOf(BingChinaSearchProvider(), DuckDuckGoSearchProvider()),
+    ),
 ) : Tool {
     override val name: String = "web_search"
     override val version: Int = 1
@@ -29,9 +34,9 @@ class WebSearchTool(
     override val permission: ToolPermission = ToolPermission.Auto
 
     override val description: String =
-        "联网搜索公开信息：按关键词返回若干条结果，每条含标题、链接、摘要。" +
+        "联网搜索公开信息（默认必应中国优先，自动回退 DuckDuckGo）：按关键词返回若干条结果，每条含标题、链接、摘要。" +
             "查询时效性信息（最新版本、今天新闻、当前价格等）时先用它，不要凭记忆回答。" +
-            "返回的是摘要不是正文；要读具体页面正文，先用 browser_open 打开该链接，再用 browser_read 读。"
+            "返回的是摘要不是正文；要读具体页面正文或操作页面，先用 browser_open 打开该链接，再用 browser_read / browser_snapshot。"
 
     override val inputSchema: JsonObject = buildJsonObject {
         put("type", "object")

@@ -301,13 +301,115 @@
     <string name="browser_back">后退</string>
     <string name="browser_forward">前进</string>
     <string name="browser_reload">刷新</string>
+    <string name="browser_stop">停止</string>
+    <string name="browser_home">主页</string>
     <string name="browser_unavailable">本机暂不支持内置浏览器</string>
     <string name="browser_starting">正在启动浏览器…</string>
-    <string name="browser_home_title">开始浏览</string>
-    <string name="browser_home_hint">在上方地址栏输入网址或搜索词</string>
+    <string name="browser_home_title">探索网络</string>
+    <string name="browser_home_hint">在上方地址栏或下方搜索框输入网址或搜索词</string>
     <string name="browser_home_duckduckgo">DuckDuckGo</string>
     <string name="browser_home_wikipedia">维基百科</string>
     <string name="browser_home_android">Android 文档</string>
     <string name="action_go">前往</string>
     <string name="action_retry">重试</string>
+
+    <!-- 浏览器标签栏与工具栏 -->
+    <string name="browser_new_tab">新建标签页</string>
+    <string name="browser_close_tab">关闭标签页</string>
+    <string name="browser_incognito_tab">无痕标签页</string>
+    <string name="browser_return_chat">返回对话</string>
+    <string name="browser_tab_agent_badge">Agent</string>
+    <string name="browser_tab_limit_reached">最多同时打开 %1$d 个标签页</string>
+    <string name="browser_bookmark_add">加入书签</string>
+    <string name="browser_bookmark_remove">取消书签</string>
+    <string name="browser_bookmark_added">已加入书签</string>
+    <string name="browser_bookmark_removed">已移出书签</string>
+    <string name="browser_mode_desktop">PC</string>
+    <string name="browser_mode_mobile">手机</string>
+    <string name="browser_mode_toggle_desc">切换桌面与手机版网页</string>
+    <string name="browser_sidebar_toggle">侧边栏</string>
+    <string name="browser_more_menu">更多选项</string>
+    <string name="browser_omnibox_clear">清空地址栏</string>
+    <string name="browser_omnibox_search_with">使用 %1$s 搜索「%2$s」</string>
+    <string name="browser_security_https">安全连接 (HTTPS)</string>
+    <string name="browser_security_http">明文连接 (HTTP)</string>
+    <string name="browser_security_lan">局域网</string>
+
+    <!-- 浏览器起始页 -->
+    <string name="browser_start_search_hint">在 %1$s 中搜索或输入网址</string>
+    <string name="browser_quick_links_title">快捷导航</string>
+    <string name="browser_quick_link_add">添加</string>
+    <string name="browser_quick_link_add_title">添加快捷导航</string>
+    <string name="browser_quick_link_name_hint">站点名称（如 必应）</string>
+    <string name="browser_quick_link_url_hint">网址（如 https://cn.bing.com）</string>
+    <string name="browser_quick_link_delete">删除快捷导航</string>
+    <string name="browser_recent_title">书签与最近访问</string>
+
+    <!-- 浏览器右侧边栏 -->
+    <string name="browser_sidebar_bookmarks">书签</string>
+    <string name="browser_sidebar_history">历史</string>
+    <string name="browser_sidebar_downloads">下载</string>
+    <string name="browser_sidebar_ai">AI 伴读</string>
+    <string name="browser_bookmarks_empty">还没有收藏的书签，点地址栏星标即可收藏</string>
+    <string name="browser_history_empty">暂无浏览历史</string>
+    <string name="browser_history_clear">清空历史</string>
+    <string name="browser_downloads_empty">暂无下载记录</string>
+    <string name="browser_download_started">开始下载：%1$s</string>
+    <string name="browser_download_done">下载完成：%1$s</string>
+    <string name="browser_download_failed">下载失败：%1$s</string>
+    <string name="browser_download_status_downloading">下载中</string>
+    <string name="browser_download_status_completed">已完成</string>
+    <string name="browser_download_status_failed">失败</string>
+    <string name="browser_ai_current_page">当前页面</string>
+    <string name="browser_ai_no_page">当前在起始页，打开网页即可让 Agent 伴读或操作</string>
+    <string name="browser_ai_summarize">总结当前页面</string>
+    <string name="browser_ai_summarize_prompt">请用 browser_read 读取我当前打开的网页（%1$s），并给我一份简明要点总结。</string>
+    <string name="browser_ai_extract">提取页面关键信息</string>
+    <string name="browser_ai_extract_prompt">请用 browser_read 读取当前网页（%1$s），提取其中最重要的事实、数据与链接。</string>
+    <string name="browser_ai_assist">帮我在这页查找/操作</string>
+    <string name="browser_ai_assist_prompt">请先用 browser_snapshot 查看我当前打开的网页（%1$s）上有哪些可操作元素，告诉我你可以帮我做什么。</string>
+    <string name="browser_ai_custom_hint">针对当前页面向 Agent 提问…</string>
+    <string name="browser_ai_send">发送到对话</string>
+
+    <!-- 人机协作横幅（Ego） -->
+    <string name="browser_agent_pill_active">Agent 操作中</string>
+    <string name="browser_agent_pill_handoff">需你接管</string>
+    <string name="browser_agent_pill_taken_over">已接管</string>
+    <string name="browser_banner_agent_active">Agent 正在操作：%1$s</string>
+    <string name="browser_banner_take_over">立即接管</string>
+    <string name="browser_banner_handoff_title">需要你完成操作：%1$s</string>
+    <string name="browser_banner_handoff_done">我已完成，交回 Agent</string>
+    <string name="browser_banner_handoff_cancel">取消</string>
+    <string name="browser_banner_taken_over">你已接管浏览器控制权，Agent 已暂停操作</string>
+    <string name="browser_banner_resume_agent">恢复 Agent 协助</string>
+
+    <!-- 浏览器更多菜单、查找与弹窗 -->
+    <string name="browser_menu_new_incognito">新建无痕标签</string>
+    <string name="browser_menu_find_in_page">页内查找</string>
+    <string name="browser_menu_zoom">页面缩放</string>
+    <string name="browser_menu_dark_web">网页深色适配</string>
+    <string name="browser_menu_block_hijack">拦截拉起第三方 App</string>
+    <string name="browser_menu_search_engine">搜索引擎</string>
+    <string name="browser_menu_capture">截取当前屏幕</string>
+    <string name="browser_menu_clear_data">清除浏览数据</string>
+    <string name="browser_data_cleared">已清除缓存、Cookie 与浏览历史</string>
+    <string name="browser_find_hint">在页面中查找…</string>
+    <string name="browser_find_prev">上一个匹配</string>
+    <string name="browser_find_next">下一个匹配</string>
+    <string name="browser_find_close">关闭查找</string>
+    <string name="browser_error_title">无法打开此页面</string>
+    <string name="browser_error_back_home">返回起始页</string>
+    <string name="browser_ssl_title">此网站的连接存在证书风险</string>
+    <string name="browser_ssl_body">访问 %1$s 时检测到 SSL 证书问题（%2$s）。如果不信任此站点，请返回安全页。</string>
+    <string name="browser_ssl_cancel">返回安全页</string>
+    <string name="browser_ssl_proceed">继续访问（风险自担）</string>
+    <string name="browser_js_alert_title">网页提示</string>
+    <string name="browser_js_confirm_title">网页确认</string>
+    <string name="browser_js_prompt_title">网页输入</string>
+    <string name="browser_dialog_ok">确定</string>
+    <string name="browser_dialog_cancel">取消</string>
+    <string name="browser_dialog_save">保存</string>
+    <string name="browser_deeplink_blocked">已拦截跳转第三方应用</string>
+    <string name="browser_external_link_blocked">车载浏览器不支持拉起外部协议：%1$s</string>
+    <string name="browser_fullscreen_exit">退出全屏</string>
 </resources>

@@ -5,9 +5,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 聊天里的链接抽取。
- *
- * 判错的后果：漏抽则用户点不开；误抽则把车机引向内网或明文页面。
+ * 聊天里的链接抽取测试：与 [UrlGuard] 策略一致，提取合法 http/https（含局域网）并过滤云元数据。
  */
 class UrlExtractorTest {
 
@@ -19,39 +17,46 @@ class UrlExtractorTest {
     }
 
     @Test
-    fun extractsMultipleLinks() {
-        val links = UrlExtractor.extract("甲 https://a.com 与 乙 https://b.org/x")
+    fun extractsMultipleHttpAndHttpsLinks() {
+        val links = UrlExtractor.extract("甲 https://a.com 与 乙 http://b.org/x")
         assertEquals(2, links.size)
         assertEquals("https://a.com", links[0].url)
-        assertEquals("https://b.org/x", links[1].url)
+        assertEquals("http://b.org/x", links[1].url)
+    }
+
+    @Test
+    fun extractsLanAndLocalhostLinks() {
+        val links = UrlExtractor.extract("面板地址 http://192.168.1.10:8080/status 或 http://localhost:3000。")
+        assertEquals(2, links.size)
+        assertEquals("http://192.168.1.10:8080/status", links[0].url)
+        assertEquals("http://localhost:3000", links[1].url)
     }
 
     @Test
     fun excludesChinesePunctuationFromUrl() {
         val links = UrlExtractor.extract("参考 https://zh.wikipedia.org/wiki/车机。")
         assertEquals(1, links.size)
-        // 末尾的中文句号不属于 URL
         assertTrue(links[0].url.endsWith("/车机"))
         assertTrue(!links[0].url.contains("。"))
     }
 
     @Test
-    fun ignoresPlainHttpLinks() {
-        // 明文 http 不作为可点入口——用户一点就离开了安全边界
-        assertTrue(UrlExtractor.extract("http://example.com").isEmpty())
+    fun extractsLinkAdjacentToChineseText() {
+        val links = UrlExtractor.extract("见http://192.168.208.65/admin详情")
+        assertEquals(1, links.size)
+        assertEquals("http://192.168.208.65/admin详情", links[0].url)
     }
 
     @Test
-    fun rejectsInternalAddresses() {
-        assertTrue(UrlExtractor.extract("https://127.0.0.1/x").isEmpty())
-        assertTrue(UrlExtractor.extract("https://192.168.1.1/").isEmpty())
-        assertTrue(UrlExtractor.extract("https://169.254.169.254/").isEmpty())
+    fun rejectsCloudMetadataLinks() {
+        assertTrue(UrlExtractor.extract("http://169.254.169.254/latest/meta-data/").isEmpty())
+        assertTrue(UrlExtractor.extract("https://169.254.170.2/v2/credentials").isEmpty())
+        assertTrue(UrlExtractor.extract("http://metadata.google.internal/").isEmpty())
     }
 
     @Test
-    fun rejectsLocalhostAndInternalDomains() {
-        assertTrue(UrlExtractor.extract("https://localhost/x").isEmpty())
-        assertTrue(UrlExtractor.extract("https://printer.local/x").isEmpty())
+    fun ignoresNonHttpSchemes() {
+        assertTrue(UrlExtractor.extract("file:///etc/passwd javascript:alert(1) ftp://example.com").isEmpty())
     }
 
     @Test
