@@ -94,15 +94,15 @@
 ## 维护方式
 
 - **新增**：开机入口改 `BOOT_ACTIONS` 与 manifest 两处；启动来源改枚举与 `from()`。
-- **排查**：`adb logcat -s AOSAgent.Boot AOSAgent.Service` 查看委托与启动来源；
+- **排查**：`adb logcat -s VianAgent.Boot VianAgent.Service` 查看委托与启动来源；
   关注 `reason=system-restart` 出现频率判断保活问题。
 - **验证**：
   ```bash
   # 手动模拟各路开机广播（--user 取 am get-current-user 的结果）
-  adb shell am broadcast --user 10 -a android.intent.action.BOOT_COMPLETED -p com.aos.agent
-  adb shell am broadcast --user 10 -a android.intent.action.QUICKBOOT_POWERON -p com.aos.agent
+  adb shell am broadcast --user 10 -a android.intent.action.BOOT_COMPLETED -p com.vian.agent
+  adb shell am broadcast --user 10 -a android.intent.action.QUICKBOOT_POWERON -p com.vian.agent
   # 确认服务在前台
-  adb shell dumpsys activity services com.aos.agent | grep -E 'isForeground|ServiceRecord'
+  adb shell dumpsys activity services com.vian.agent | grep -E 'isForeground|ServiceRecord'
   ```
   仪器测试按本文件第 5 节记录的手动路径执行。
 

@@ -1,11 +1,11 @@
 <resources>
     <!-- 默认语言资源（中文）。英文见 values-en/strings.xml。 -->
-    <string name="app_name">AOSAgent</string>
+    <string name="app_name">Vian</string>
     <string name="app_tagline">智能副驾</string>
 
     <!-- 服务 -->
-    <string name="service_running">AOSAgent 正在后台运行</string>
-    <string name="notification_channel_name">AOSAgent 运行时</string>
+    <string name="service_running">Vian 正在后台运行</string>
+    <string name="notification_channel_name">Vian 运行时</string>
     <string name="notification_channel_description">常驻通知，表明 Agent 正在后台运行。关闭后可能影响开机自启。</string>
 
     <!-- 首页 -->

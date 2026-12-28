@@ -55,7 +55,7 @@ def check():
         assert (ROOT / f"assets/screens/{name}.png").is_file()
     for retired in ["terminal", "panel"]:
         assert not (ROOT / f"assets/screens/{retired}.png").exists()
-    assert (ROOT / "assets/fonts/aos-sans-sc.woff2").read_bytes().startswith(b"wOF2")
+    assert (ROOT / "assets/fonts/vian-sans-sc.woff2").read_bytes().startswith(b"wOF2")
     assert not (ROOT / "design").exists()
     assert not (ROOT / "scripts/build.py").exists()
     assert not list(ROOT.rglob("*.apk")) and not list(ROOT.rglob("*.jks"))

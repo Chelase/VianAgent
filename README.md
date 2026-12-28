@@ -1,14 +1,14 @@
-<img src="artwork/aos-agent-icon.svg" width="88" height="88" alt="AOS-Agent 图标">
+<img src="artwork/vian-icon.svg" width="88" height="88" alt="VianAgent 图标">
 
-# AOS-Agent
+# VianAgent
 
-运行在 Android Automotive OS 车机上的原生 AI Agent，提供 AI 对话、真实终端、车辆与设备状态、语音交互和工程师诊断。
+**Vian** 是运行在 Android Automotive OS 车机上的原生智能副驾，提供 AI 对话、真实终端、车辆与设备状态、语音交互和工程师诊断。开源项目名为 **VianAgent**。
 
-[![CI](https://github.com/Chelase/aos-agent/actions/workflows/ci.yml/badge.svg)](https://github.com/Chelase/aos-agent/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/Chelase/aos-agent)](https://github.com/Chelase/aos-agent/releases/latest)
+[![CI](https://github.com/Chelase/VianAgent/actions/workflows/ci.yml/badge.svg)](https://github.com/Chelase/VianAgent/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/Chelase/VianAgent)](https://github.com/Chelase/VianAgent/releases/latest)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
 
-[项目官网](https://chelase.github.io/aos-agent/) · [下载安装](https://github.com/Chelase/aos-agent/releases/latest) · [更新日志](CHANGELOG.md) · [反馈问题](https://github.com/Chelase/aos-agent/issues)
+[项目官网](https://chelase.github.io/VianAgent/) · [下载安装](https://github.com/Chelase/VianAgent/releases/latest) · [更新日志](CHANGELOG.md) · [反馈问题](https://github.com/Chelase/VianAgent/issues)
 
 面向原生 AAOS 车机，不是手机端 Android Auto 投屏应用。当前处于开发与车型适配阶段：停车时使用完整触控界面，检测到驾驶受限状态时使用语音遮罩；设备缺少能力时显示具体原因。
 
@@ -16,7 +16,7 @@
 
 ![首页真车界面](site/assets/screens/home.png)
 
-真实车机上的签名 release 构建，截图已裁去系统顶栏、左侧车控栏与底部媒体栏。支持日间、夜间主题和中英文；具体设备与网络状态以实际环境为准。
+截图来自更名前的真车测试版本，保留了当时设置的助手名称，已裁去系统顶栏、左侧车控栏与底部媒体栏。支持日间、夜间主题和中英文，具体设备与网络状态以实际环境为准。
 
 ## 已有功能
 
@@ -24,10 +24,11 @@
 |---|---|
 | AI 对话 | 接入 OpenAI 兼容的 Chat Completions 服务，支持流式回答与工具调用；模型服务由使用者配置 |
 | 工具与 Skill | 内置系统诊断和车辆状态 Skill，支持远端 MCP 工具来源；按工具权限决定可用性 |
-| 真实终端 | 基于 Termux 终端仿真代码和 JNI PTY，运行 Android 系统 shell，支持输入、滚动和会话管理 |
+| 浏览器 | 管理标签页、书签与历史，Agent 可通过共享会话打开、读取和操作网页 |
+| 真实终端 | 基于 Termux 终端仿真代码和 JNI PTY，供 Agent 在应用权限内运行 Android 系统 shell |
 | 车辆与系统面板 | 展示设备、网络、系统与可读取的车辆属性；动力电池通过 VHAL 尝试读取，缺失时显示原因 |
 | 语音交互 | 系统语音识别、TTS、连续对话及本地 Vosk 唤醒；可用性取决于系统服务、模型与权限 |
-| 快速配置 CLI | 终端内 `aos-llm` 快速配置/切换模型服务（存档案、一键 use），装车时免去触屏长输入 |
+| 快速配置 CLI | 内置 `vian-llm` 可保存和切换模型服务档案，车机界面可直接在设置中配置模型 |
 | 工程师模式 | 查看设备能力、车辆属性和驾驶态诊断，辅助车型适配与唤醒调试 |
 | 开机与后台服务 | 已实现开机广播与前台服务链路，实际自启和保活效果受 OEM 系统策略影响 |
 | 应用内更新 | 检查 GitHub Release 清单、下载 APK、校验 SHA-256 后交给系统安装器 |
@@ -44,14 +45,16 @@
 
 ### 安装
 
-从 [Releases](https://github.com/Chelase/aos-agent/releases/latest) 下载 `aos-agent-<版本>.apk`，通过车机允许的安装方式安装。
+从 [Releases](https://github.com/Chelase/VianAgent/releases/latest) 下载 `VianAgent-<版本>.apk`，通过车机允许的安装方式安装。Vian 的首个正式版本为 v1.5.0，v1.4.0 及更早的发布包属于更名前的项目。
+
+**旧版用户请注意**，Vian 的包名为 `com.vian.agent`，可以与旧版 `com.aos.agent` 共存。安装 Vian 后请重新配置模型、MCP 和权限，旧版私有数据不会自动迁移。建议确认新应用可用后再决定是否卸载旧版。
 
 开发设备也可使用 ADB：
 
 ```bash
 adb devices
-adb -s <设备序列号> install -r aos-agent-<版本>.apk
-adb -s <设备序列号> shell am start -n com.aos.agent/.MainActivity
+adb -s <设备序列号> install -r VianAgent-<版本>.apk
+adb -s <设备序列号> shell am start -n com.vian.agent/.MainActivity
 ```
 
 AAOS 模拟器可能使用前台用户 `10`；请按实际用户选择 `--user`，不要默认所有设备均为用户 `0`。升级时使用相同签名的正式发布包；本地 Debug 包与正式包的签名不同。
@@ -72,7 +75,7 @@ Base URL 可以填写到 `/v1`，也可以填写完整的 `/chat/completions` �
 
 - **MCP**：在「设置 → MCP 工具来源」添加服务名称和 Streamable HTTP 地址。工具是否可执行还受权限策略约束；来源不可用时界面会显示状态。
 - **语音**：先检查设备是否提供系统语音识别与 TTS，并授予麦克风权限。部分量产车机没有这些服务，本地唤醒不会自动补齐完整 ASR/TTS 能力。
-- **唤醒词**：在设置中下载约 42 MB 的中文 Vosk 小模型，设置 Agent 名字和唤醒说法，再启用唤醒。模型按需下载，不随 APK 内置。
+- **唤醒词**默认关闭。在设置中下载约 42 MB 的中文 Vosk 小模型，启用后可以说「你好维安」。名字和唤醒说法均可自定义，模型不随 APK 内置。
 
 模型请求会发送到你配置的服务端，MCP 工具调用会发送到对应服务。API Key 和 MCP Token 保存在应用私有 DataStore 中；不要将真实凭据、用户对话或车辆敏感信息贴到公开 Issue。
 
@@ -106,8 +109,8 @@ Base URL 可以填写到 `/v1`，也可以填写完整的 `/chat/completions` �
 ### 构建与测试
 
 ```bash
-git clone https://github.com/Chelase/aos-agent.git
-cd aos-agent
+git clone https://github.com/Chelase/VianAgent.git
+cd VianAgent
 
 # macOS / Linux
 ./gradlew :app:assembleDebug
@@ -120,23 +123,23 @@ Windows PowerShell 使用 `./gradlew.bat` 执行相同任务。
 
 ### 正式发布
 
-正式版本由 `vX.Y.Z` 标签触发 [Release 工作流](.github/workflows/release.yml)：构建签名 APK、验证签名、生成 `update.json` 并上传 GitHub Release。
+正式版本由 `vX.Y.Z` 标签触发 [Release 工作流](.github/workflows/release.yml)：构建签名 APK、验证签名、生成 `vian-update.json` 并上传 GitHub Release。
 
 版本名来自标签，版本代码使用 `major × 10000 + minor × 100 + patch`。本地构建未传版本参数时使用开发默认值 `1.0` / `1`。
 
 本地构建正式包需提供签名配置，缺失时构建会直接失败：
 
 ```bash
-./gradlew :app:assembleRelease -PVERSION_NAME=1.1.0 -PVERSION_CODE=10100
+./gradlew :app:assembleRelease -PVERSION_NAME=1.5.0 -PVERSION_CODE=10500
 ```
 
-签名材料通过本机 `keystore.properties` 或 `AOS_SIGNING_*` 环境变量配置，字段见 [构建脚本](app/build.gradle.kts)。私钥、口令、本机 SDK 路径和调试日志不应提交到仓库。
+签名材料通过本机 `keystore.properties` 或 `VIAN_SIGNING_*` 环境变量配置，字段见 [构建脚本](app/build.gradle.kts)。私钥、口令、本机 SDK 路径和调试日志不应提交到仓库。
 
 ## 代码与文档
 
 ```text
 app/src/main/
-├── java/com/aos/agent/
+├── java/com/vian/agent/
 │   ├── ui/          # 页面、主题和共享控件
 │   ├── runtime/     # Agent、工具、Skill 与配置的装配
 │   ├── core/        # 推理、模型接口、工具、MCP、Skill 和更新逻辑

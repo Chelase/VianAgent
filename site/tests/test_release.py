@@ -6,7 +6,7 @@ from pathlib import Path
 
 SITE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SITE / "scripts"))
-from sync_release import from_github, validate
+from sync_release import REPOSITORY, from_github, validate
 
 
 class ReleaseMetadataTest(unittest.TestCase):
@@ -14,12 +14,30 @@ class ReleaseMetadataTest(unittest.TestCase):
         self.data = json.loads((SITE / "data/release.json").read_text(encoding="utf-8"))
         self.release = {"draft": False, "prerelease": False, "tag_name": self.data["tag"],
                         "html_url": self.data["releaseUrl"], "published_at": self.data["publishedAt"],
-                        "assets": [{"name": f"aos-agent-{self.data['version']}.apk", "state": "uploaded",
+                        "assets": [{"name": self.data["apkUrl"].rsplit("/", 1)[1], "state": "uploaded",
                                     "browser_download_url": self.data["apkUrl"], "size": self.data["size"],
                                     "digest": "sha256:" + self.data["sha256"]}]}
 
     def test_published_official_release_is_extracted(self):
         self.assertEqual(self.data, from_github(self.release))
+
+    def test_only_last_legacy_release_keeps_old_filename(self):
+        for version, expected, wrong in [
+            ("1.4.0", "aos-agent-1.4.0.apk", "VianAgent-1.4.0.apk"),
+            ("1.5.0", "VianAgent-1.5.0.apk", "aos-agent-1.5.0.apk"),
+        ]:
+            with self.subTest(version=version):
+                tag = "v" + version
+                release = dict(self.release, tag_name=tag, html_url=f"{REPOSITORY}/releases/tag/{tag}")
+                url = f"{REPOSITORY}/releases/download/{tag}/"
+                asset = dict(self.release["assets"][0], name=expected, browser_download_url=url + expected)
+                result = from_github(dict(release, assets=[asset]))
+                self.assertEqual(result["apkUrl"], url + expected)
+                bad = dict(asset, name=wrong, browser_download_url=url + wrong)
+                with self.assertRaises(ValueError):
+                    from_github(dict(release, assets=[bad]))
+                with self.assertRaises(ValueError):
+                    validate(dict(result, apkUrl=url + wrong))
 
     def test_draft_and_prerelease_cannot_become_download(self):
         for key in ["draft", "prerelease"]:
@@ -29,9 +47,9 @@ class ReleaseMetadataTest(unittest.TestCase):
                 from_github(value)
 
     def test_url_cannot_leave_repository_or_protocol(self):
-        for bad in ["http://github.com/Chelase/aos-agent/releases/download/v1.1.0/aos-agent-1.1.0.apk",
-                    "https://github.com.attacker.example/Chelase/aos-agent/releases/download/v1.1.0/aos-agent-1.1.0.apk",
-                    "https://github.com/other/repo/releases/download/v1.1.0/aos-agent-1.1.0.apk"]:
+        for bad in ["http://github.com/Chelase/VianAgent/releases/download/v1.1.0/VianAgent-1.1.0.apk",
+                    "https://github.com.attacker.example/Chelase/VianAgent/releases/download/v1.1.0/VianAgent-1.1.0.apk",
+                    "https://github.com/other/repo/releases/download/v1.1.0/VianAgent-1.1.0.apk"]:
             value = copy.deepcopy(self.release)
             value["assets"][0]["browser_download_url"] = bad
             with self.subTest(url=bad), self.assertRaises(ValueError):

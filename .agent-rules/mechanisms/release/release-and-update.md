@@ -2,17 +2,19 @@
 
 ## 结论
 
-GitHub Actions 出签名 release 与一份 `update.json` 清单，车机端主动拉这份静态清单判断有没有新版，
+Vian 使用 `com.vian.agent` 和独立的 `vian-update.json`。更名前的应用与 Vian 可以共存，私有数据互不共享。新发布不复用旧清单文件名，避免 GitHub 仓库重定向让原应用误报可覆盖升级。签名工作流优先读取 `VIAN_*`，同时兼容原仓库已配置的签名凭据。
+
+GitHub Actions 出签名 release 与一份 `vian-update.json` 清单，车机端主动拉这份静态清单判断有没有新版，
 下载后逐位校验 SHA-256 才允许拉起系统安装器；装不了的情况一律按能力缺失说明原因，不做静默自更新。
 
 ## 涉及对象
 
 | 层 | 文件/表 | 角色 |
 |---|---|---|
-| 构建 | `app/build.gradle.kts` | 读 `keystore.properties` 或 `AOS_SIGNING_*`；缺签名时 release 直接失败；版本号由 `-PVERSION_CODE/-PVERSION_NAME` 注入 |
+| 构建 | `app/build.gradle.kts` | 读 `keystore.properties` 或 `VIAN_SIGNING_*`；缺签名时 release 直接失败；版本号由 `-PVERSION_CODE/-PVERSION_NAME` 注入 |
 | 构建 | `keystore/`、`keystore.properties` | 私钥与口令，**都在 `.gitignore` 里**，仓库不存 |
 | CI | `.github/workflows/ci.yml` | PR/主干：单测 + `assembleDebug` + 反向验证"没签名必须失败" |
-| CI | `.github/workflows/release.yml` | tag `v*`：还原 keystore → 签名构建 → `apksigner verify` → 生成 `update.json` → 建 Release |
+| CI | `.github/workflows/release.yml` | tag `v*`：还原 keystore → 签名构建 → `apksigner verify` → 生成 `vian-update.json` → 建 Release |
 | Core | `core/update/UpdateDecision.kt` | 清单数据类 + 手工 JSON 解析 + 版本比较 + 主机白名单（纯函数，可单测） |
 | Core | `core/update/UpdateChecker.kt` | `UpdateChecker` 接口 + OkHttp 实现（404 与断网分开报） |
 | Core | `core/update/Checksum.kt` | SHA-256 逐位比对；格式不合格直接算不通过 |
@@ -20,7 +22,7 @@ GitHub Actions 出签名 release 与一份 `update.json` 清单，车机端主�
 | System | `system/update/ApkInstaller.kt` | 下载到 `cacheDir/update` → 校验 → FileProvider 授权 → 拉起安装器 |
 | System | `system/update/AppVersionReader.kt` | 读自身 `versionName/versionCode` |
 | UI | `ui/settings/SettingsScreen.kt` | 「版本与更新」卡：当前版本、检查、结果三态、下载并安装、禁用原因 |
-| 清单 | `update.json`（Release 附件） | `{versionCode, versionName, apkUrl, sha256, notes, publishedAt}` |
+| 清单 | `vian-update.json`（Release 附件） | `{versionCode, versionName, apkUrl, sha256, notes, publishedAt}` |
 
 ## 运行链路
 
@@ -28,16 +30,16 @@ GitHub Actions 出签名 release 与一份 `update.json` 清单，车机端主�
 [发布] 打 tag v1.2.3
    release.yml
      ├─ 解析版本：name=1.2.3，code=1*10000+2*100+3=10203
-     ├─ secrets → keystore/aos-release.jks + keystore.properties（只在构建机工作目录，用完随机器销毁）
+     ├─ secrets → keystore/vian-release.jks + keystore.properties（只在构建机工作目录，用完随机器销毁）
      ├─ ./gradlew :app:assembleRelease -PVERSION_CODE=10203 -PVERSION_NAME=1.2.3
      │     └─ build.gradle.kts：缺签名材料 → 配置期抛错，不产未签名包
      ├─ apksigner verify --print-certs（验不过就不出版）
-     ├─ 重命名 aos-agent-1.2.3.apk → sha256sum → 生成 update.json（apkUrl 由 tag 拼出）
-     └─ gh release create/upload：APK + update.json 两个附件
+     ├─ 重命名 VianAgent-1.2.3.apk → sha256sum → 生成 vian-update.json（apkUrl 由 tag 拼出）
+     └─ gh release create/upload：APK + vian-update.json 两个附件
 
 [检查] 设置页「版本与更新」点"检查更新"
    HttpUpdateChecker.check()
-     GET https://github.com/<repo>/releases/latest/download/update.json   // 别名，不走有速率限制的 API
+     GET https://github.com/<repo>/releases/latest/download/vian-update.json   // 别名，不走有速率限制的 API
        ├─ 404            → BAD_MANIFEST（"还没发版本"，不是"连不上"）
        ├─ 其它非 2xx/异常 → NETWORK
        └─ 200 → UpdateDecision.parse（手工解析，缺字段即坏清单）
@@ -70,7 +72,7 @@ GitHub Actions 出签名 release 与一份 `update.json` 清单，车机端主�
 
 | 要做什么 | 改哪里 | 怎么改 |
 |---|---|---|
-| 发新版本 | 打 tag `vX.Y.Z` 推上去 | 版本号从 tag 推导，`update.json` 由 CI 生成，不要手改仓库里的清单 |
+| 发新版本 | 打 tag `vX.Y.Z` 推上去 | 版本号从 tag 推导，`vian-update.json` 由 CI 生成，不要手改仓库里的清单 |
 | 换更新源 | `UpdateChecker.MANIFEST_URL` + `UpdateDecision.ALLOWED_HOSTS` | 两处必须一起改；白名单是精确主机匹配，别改成后缀匹配 |
 | 加清单字段 | `release.yml` 生成段 + `UpdateManifest` + `parse` | 手工解析按工程约定（不引序列化插件），缺字段要当坏清单而不是猜默认值 |
 | 换签名密钥 | 本机重生成 + 同步三个 secrets | 旧包与新包签名不同就互相覆盖不了，换 key 等于换升级链路，先想清 |
@@ -98,13 +100,13 @@ GitHub Actions 出签名 release 与一份 `update.json` 清单，车机端主�
 - **排查**："清单读不懂"先查清单内容与 Release 是否存在（404 也归此类）；"连不上"只是 HTTP 非成功响应或连接异常的统称，当前没有细分无路由、DNS、TLS 和发布站点不可达。实车先分别验证外网与 GitHub 发布地址，再定位出口、认证门户或站点访问问题；"来源不在白名单"查清单 `apkUrl`。模拟器可用 `adb reverse tcp:7897 tcp:7897` 与系统代理借宿主出网，宿主构建代理不代表车机联网已修复。
 - **验证**：`./gradlew :app:testDebugUnitTest`（清单解析/版本比较/白名单/校验和/门控共 20 例，
   网络层用 OkHttp 拦截器灌假响应）。模拟器可验到"检查更新真发请求 + 四种回音文案 +
-  FileProvider 与安装权限已注册"（`dumpsys package com.aos.agent`）。
+  FileProvider 与安装权限已注册"（`dumpsys package com.vian.agent`）。
 - **必须真机或首发版本才能验**：完整"下载→校验→系统安装器→升级成功"这一趟，
   要有第一个真实 Release 才跑得通；**2026-10-03 模拟器已实测走通**（v1.0.0→v1.0.1，同签名升级，匿名拉公开清单）。截至 2026-10-28，实车报告 P1-1 的更新联网失败仍无修复与复测记录；当时 WiFi 断开、4G 未注册、默认以太网曾带认证门户标记，具体失败原因待连车定位。
 - **车机镜像的"允许未知来源"页是 stub**：AAOS 模拟器上 `ACTION_MANAGE_UNKNOWN_APP_SOURCES` 解析到
   `com.android.car.frameworkpackagestubs/.Stubs$ManageExternalSourcesActivityStub`（空页），
   应用内"去系统设置允许"点了等于没开，而 `runCatching` 会吞掉跳转、无任何提示；
-  测试授权用 `adb shell appops set com.aos.agent REQUEST_INSTALL_PACKAGES allow`（等价于拨开关），
+  测试授权用 `adb shell appops set com.vian.agent REQUEST_INSTALL_PACKAGES allow`（等价于拨开关），
   真机要走 OEM 提供的入口。授权回来靠 ON_RESUME 重探解除按钮禁用，已实测。
 
 > 更新时间：2026-10-28

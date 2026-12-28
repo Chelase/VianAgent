@@ -1,7 +1,7 @@
 name: Release
 
-# 打 tag（v1.2.3）或手动触发即出版本：签名构建 → 验签 → 生成 update.json → 建 GitHub Release。
-# 应用内"检查更新"读的就是这里产出的 update.json，所以两边的字段与文件名必须一起改。
+# 打 tag（v1.2.3）或手动触发即出版本：签名构建 → 验签 → 生成 vian-update.json → 建 GitHub Release。
+# 应用内"检查更新"读的就是这里产出的 vian-update.json，所以两边的字段与文件名必须一起改。
 on:
   push:
     tags: ['v*']
@@ -55,19 +55,20 @@ jobs:
 
       - name: 还原签名材料（只存在于本次构建的工作目录）
         env:
-          KEYSTORE_B64: ${{ secrets.AOS_KEYSTORE_B64 }}
-          STORE_PASSWORD: ${{ secrets.AOS_KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.AOS_KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.AOS_KEY_PASSWORD }}
+          # 已部署的签名凭据随仓库保留，新配置使用 VIAN_*。
+          KEYSTORE_B64: ${{ secrets.VIAN_KEYSTORE_B64 || secrets.AOS_KEYSTORE_B64 }}
+          STORE_PASSWORD: ${{ secrets.VIAN_KEYSTORE_PASSWORD || secrets.AOS_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.VIAN_KEY_ALIAS || secrets.AOS_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.VIAN_KEY_PASSWORD || secrets.AOS_KEY_PASSWORD }}
         run: |
           if [ -z "$KEYSTORE_B64" ] || [ -z "$STORE_PASSWORD" ] || [ -z "$KEY_ALIAS" ]; then
-            echo "缺少 AOS_KEYSTORE_B64 / AOS_KEYSTORE_PASSWORD / AOS_KEY_ALIAS secrets" >&2
+            echo "缺少 VIAN_KEYSTORE_B64 / VIAN_KEYSTORE_PASSWORD / VIAN_KEY_ALIAS secrets" >&2
             exit 1
           fi
           mkdir -p keystore
-          printf '%s' "$KEYSTORE_B64" | base64 -d > keystore/aos-release.jks
+          printf '%s' "$KEYSTORE_B64" | base64 -d > keystore/vian-release.jks
           {
-            echo "storeFile=keystore/aos-release.jks"
+            echo "storeFile=keystore/vian-release.jks"
             echo "storePassword=$STORE_PASSWORD"
             echo "keyAlias=$KEY_ALIAS"
             echo "keyPassword=${KEY_PASSWORD:-$STORE_PASSWORD}"
@@ -84,15 +85,15 @@ jobs:
         run: |
           APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | tail -1)
           "$APKSIGNER" verify --print-certs app/build/outputs/apk/release/app-release.apk
-          cp app/build/outputs/apk/release/app-release.apk "aos-agent-${{ steps.ver.outputs.name }}.apk"
+          cp app/build/outputs/apk/release/app-release.apk "VianAgent-${{ steps.ver.outputs.name }}.apk"
 
-      - name: 生成 update.json（应用内检查更新的清单）
+      - name: 生成 vian-update.json（应用内检查更新的清单）
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          APK="aos-agent-${{ steps.ver.outputs.name }}.apk"
+          APK="VianAgent-${{ steps.ver.outputs.name }}.apk"
           SHA=$(sha256sum "$APK" | cut -d' ' -f1)
-          cat > update.json <<JSON
+          cat > vian-update.json <<JSON
           {
             "versionCode": ${{ steps.ver.outputs.code }},
             "versionName": "${{ steps.ver.outputs.name }}",
@@ -102,7 +103,7 @@ jobs:
             "publishedAt": "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
           }
           JSON
-          cat update.json
+          cat vian-update.json
 
       - name: 发布 Release
         env:
@@ -110,9 +111,9 @@ jobs:
         run: |
           TAG="${{ steps.ver.outputs.tag }}"
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "aos-agent-${{ steps.ver.outputs.name }}.apk" update.json --clobber
+            gh release upload "$TAG" "VianAgent-${{ steps.ver.outputs.name }}.apk" vian-update.json --clobber
           else
             gh release create "$TAG" \
-              "aos-agent-${{ steps.ver.outputs.name }}.apk" update.json \
-              --title "$TAG" --notes "aos-agent $TAG（签名 release APK + 更新清单）"
+              "VianAgent-${{ steps.ver.outputs.name }}.apk" vian-update.json \
+              --title "Vian $TAG" --notes "Vian（com.vian.agent）可与原版独立安装。首次使用请重新配置模型服务并授予所需权限。"
           fi

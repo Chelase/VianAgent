@@ -23,7 +23,7 @@
 ```
 [设置页「版本与更新」→ 检查更新]
     v
-[UpdateChecker]  GET releases/latest/download/update.json
+[UpdateChecker]  GET releases/latest/download/vian-update.json
     v
 [UpdateDecision.decide]  版本比较 + 官方主机白名单 + 校验和格式
     v
@@ -46,11 +46,11 @@
 |---|---|---|
 | 实现应用市场 | 新建 `ui/market/` + `core/appmarket/` | 全新模块，需先写机制文档并整体重写本文档 |
 | 实现网络搜索应用 | 新建搜索来源适配 | 见 [`web-access.md`](../network/web-access.md) 的搜索层，可复用 |
-| 复用 APK 安装能力 | `system/update/ApkInstaller.kt` | 当前绑死升级语义（官方白名单 + update.json 契约），复用前需解耦 |
+| 复用 APK 安装能力 | `system/update/ApkInstaller.kt` | 当前绑死升级语义（官方白名单 + vian-update.json 契约），复用前需解耦 |
 
 ## 关键约束
 
-1. **现有 APK 安装能力只为"升级自己"设计**：白名单与 `update.json` 契约都绑定版本比较语义，
+1. **现有 APK 安装能力只为"升级自己"设计**：白名单与 `vian-update.json` 契约都绑定版本比较语义，
    不能直接拿来当通用侧载通道——否则等于开出任意 URL 安装入口。
 2. **网络下载的 APK 必须校验签名**，防止恶意替换。
 3. **不做静默安装**：最终确认权在系统安装器与用户手里。

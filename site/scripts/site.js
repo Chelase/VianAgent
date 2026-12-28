@@ -66,9 +66,9 @@ const scenes = {
     icon: "i-home",
     label: "首页",
     caption: "首页 · 真车实拍（已裁去系统栏）",
-    alt: "AOS-Agent 首页真车界面：左侧四个导航入口，中间问候与打开对话，底部显示驾驶模式、网络和电量状态",
+    alt: "Vian 首页真车界面：左侧四个导航入口，中间问候与打开对话，底部显示驾驶模式、网络和电量状态",
     linkLabel: "了解设备条件",
-    link: "https://github.com/Chelase/aos-agent#车型适配与已知限制",
+    link: "https://github.com/Chelase/VianAgent#车型适配与已知限制",
   },
   chat: {
     title: "一句话开始，模型与工具都在场。",
@@ -77,9 +77,9 @@ const scenes = {
     icon: "i-chat",
     label: "对话",
     caption: "对话 · 真车实拍（已裁去系统栏）",
-    alt: "AOS-Agent 对话页真车界面：消息区、快捷提问与底部输入栏",
+    alt: "Vian 对话页真车界面：消息区、快捷提问与底部输入栏",
     linkLabel: "配置模型服务",
-    link: "https://github.com/Chelase/aos-agent#配置模型服务",
+    link: "https://github.com/Chelase/VianAgent#配置模型服务",
   },
   browser: {
     title: "搜索、打开、接管，都在同一块屏。",
@@ -88,9 +88,9 @@ const scenes = {
     icon: "i-world",
     label: "浏览器",
     caption: "浏览器 · 真车实拍（已裁去系统栏）",
-    alt: "AOS-Agent 浏览器真车界面：顶部标签栏与地址栏，下方为起始页与快捷入口",
+    alt: "Vian 浏览器真车界面：顶部标签栏与地址栏，下方为起始页与快捷入口",
     linkLabel: "了解浏览器能力",
-    link: "https://github.com/Chelase/aos-agent#已有功能",
+    link: "https://github.com/Chelase/VianAgent#已有功能",
   },
   settings: {
     title: "模型、工具、语音与通用，分成四段。",
@@ -99,9 +99,9 @@ const scenes = {
     icon: "i-settings",
     label: "设置",
     caption: "设置 · 通用分区真车实拍（已裁去系统栏）",
-    alt: "AOS-Agent 设置页通用分区真车界面：日间与夜间主题、中文与 English、版本号与工程师模式入口",
+    alt: "Vian 设置页通用分区真车界面：日间与夜间主题、中文与 English、版本号与工程师模式入口",
     linkLabel: "查看安装说明",
-    link: "https://github.com/Chelase/aos-agent#安装与首次使用",
+    link: "https://github.com/Chelase/VianAgent#安装与首次使用",
   },
 };
 

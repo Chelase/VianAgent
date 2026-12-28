@@ -2,7 +2,7 @@
 
 ## 结论
 
-AOS-Agent 是一个运行在 Android Automotive OS 上的原生桌面 AI Agent，作为车机的"智能助手"，提供 CLI 终端交互、系统感知、AI 形象展示等功能。
+VianAgent 是一个运行在 Android Automotive OS 上的原生桌面 AI Agent，作为车机的"智能助手"，提供 CLI 终端交互、系统感知、AI 形象展示等功能。
 
 ## 涉及对象
 
@@ -81,9 +81,9 @@ AOS-Agent 是一个运行在 Android Automotive OS 上的原生桌面 AI Agent�
 ### 模块结构
 
 ```
-aos-agent/
+VianAgent/
 ├── app/
-│   ├── src/main/java/com/aos/agent/
+│   ├── src/main/java/com/vian/agent/
 │   │   ├── ui/             # Compose UI (pet/terminal/systempanel/chat/theme/engineer)
 │   │   ├── service/        # Android Services (ForegroundService/BootReceiver/PowerManager)
 │   │   ├── core/           # Agent Core (engine/llm/tools/plugin)
@@ -104,9 +104,9 @@ aos-agent/
 
 | 要做什么 | 改哪里 | 怎么改 |
 |---|---|---|
-| 新增 UI 组件 | `app/src/main/java/com/aos/agent/ui/` | 在对应子目录下创建 Composable |
-| 新增系统集成 | `app/src/main/java/com/aos/agent/system/` | 封装对应 API 接口 |
-| 新增 Agent 能力 | `app/src/main/java/com/aos/agent/core/` | 扩展 engine 或 tools |
+| 新增 UI 组件 | `app/src/main/java/com/vian/agent/ui/` | 在对应子目录下创建 Composable |
+| 新增系统集成 | `app/src/main/java/com/vian/agent/system/` | 封装对应 API 接口 |
+| 新增 Agent 能力 | `app/src/main/java/com/vian/agent/core/` | 扩展 engine 或 tools |
 
 ## 关键约束
 

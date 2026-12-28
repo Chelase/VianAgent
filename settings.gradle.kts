@@ -22,5 +22,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "AOSAgent"
+rootProject.name = "VianAgent"
 include(":app")

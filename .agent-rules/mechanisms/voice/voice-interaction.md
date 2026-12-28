@@ -73,7 +73,7 @@
    ├─ RESTRICTED && destination != Home → DriveVoiceMask 盖满
    │      被盖页面继续组合（条目与会话不丢）但 invisibleToUser()，根节点吃掉全部手势
    ├─ Home → 终端/工程师行禁用 + 原因；「驾驶模式」行按三态如实显示
-   └─ 真值注入不了时：--ez com.aos.agent.extra.PREVIEW_DRIVE_RESTRICTED true 走查同一套布局
+   └─ 真值注入不了时：--ez com.vian.agent.extra.PREVIEW_DRIVE_RESTRICTED true 走查同一套布局
 
 [唤醒接入点] WakeWordGate.wakes / MainActivity.EXTRA_VOICE_WAKE
    → destination = Chat → VoiceController.startFromWake()（与点麦克风同一条通路）
@@ -96,7 +96,7 @@
 | 换识别/播报实现 | 新增 `SpeechTranscriber`/`SpeechSynthesizer` 实现 | 状态机只认接口，替换实现不动 `VoiceController`；离线 ASR/自建 TTS 走这条路 |
 | 改静默/超时/打断节奏 | `ui/voice/VoiceController` 的 `SILENCE_AFTER_SPEECH_MS` / `NO_SPEECH_TIMEOUT_MS` | 计时一律走注入的 `scope`，单测用虚拟时间推进验证，不许改成 `Handler.postDelayed` |
 | 改焦点策略 | `system/voice/AndroidVoiceFocus.kt` | 只有会话这一处申请焦点；播报侧再加申请就是把回路自己挂起 |
-| 行驶中再裁布局 | `MainActivity` 的遮罩条件 + `HomeScreen.driveRestricted` | 尺寸只走 `AOSSizing.driveTarget`，不在界面写 72dp 字面量 |
+| 行驶中再裁布局 | `MainActivity` 的遮罩条件 + `HomeScreen.driveRestricted` | 尺寸只走 `VianSizing.driveTarget`，不在界面写 72dp 字面量 |
 | 加语音新文案 | `res/values/strings.xml` + `values-en/strings.xml` | 成对新增；`voice_cmd_*` 词表例外（有意只留一份中英混收） |
 
 ## 关键约束
@@ -126,7 +126,7 @@
   播报不停查焦点是否成对放弃；识别不回调查是否复用了同一个 `SpeechRecognizer` 实例。
 - **验证**：`./gradlew :app:testDebugUnitTest`（解析器 10 例 + 状态机 28 例，全走假通道不碰 Android）。
   模拟器：`adb install -r` → 对话页点麦克风 → 无麦克风音频时预期回落到原因文案而不是卡住；
-  行驶遮罩用 `am start -n com.aos.agent/.MainActivity --ez com.aos.agent.extra.PREVIEW_DRIVE_RESTRICTED true`
+  行驶遮罩用 `am start -n com.vian.agent/.MainActivity --ez com.vian.agent.extra.PREVIEW_DRIVE_RESTRICTED true`
   走查（真值注入需要 VHAL 写权限，user 版镜像把 `cmd car_service` 全量屏蔽）；
   触控尺寸按 `uiautomator dump` 的 bounds 量（160dpi 下 1px=1dp），别用眼睛估；
   界面文案点击一律先 dump 再按可点击祖先的 bounds 点，按文字节点中心点会打偏。

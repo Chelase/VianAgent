@@ -5,16 +5,16 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light">
   <meta name="theme-color" content="#0B57D0">
-  <title>AOS-Agent — 把 Agent，放进你的车机。</title>
+  <title>VianAgent — 把 Vian 装进你的车机</title>
   <meta name="description" content="运行在 Android Automotive OS 上的开源 AI Agent。连接自己的模型，在真实车机上对话、浏览网页、管理工具与语音，并查看车辆与系统状态。">
-  <meta property="og:title" content="AOS-Agent — 把 Agent，放进你的车机。">
+  <meta property="og:title" content="VianAgent — 把 Vian 装进你的车机">
   <meta property="og:description" content="开源 Android Automotive OS 车载 AI Agent：四导航工作台、多标签浏览器、MCP 工具、语音与工程师诊断。">
   <meta property="og:type" content="website">
   <meta property="og:url" content="{{SITE_URL}}">
   <meta property="og:image" content="{{SITE_URL}}assets/screens/home.png">
   <link rel="canonical" href="{{SITE_URL}}">
   <link rel="icon" type="image/svg+xml" href="./assets/brand.svg">
-  <link rel="preload" href="./assets/fonts/aos-sans-sc.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="./assets/fonts/vian-sans-sc.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="./assets/screens/home.png" as="image">
   <link rel="stylesheet" href="./styles/site.css?v={{CSS_HASH}}">
   <script src="./scripts/site.js?v={{JS_HASH}}" defer></script>
@@ -25,9 +25,9 @@
 
   <header class="site-header" data-header>
     <div class="container header-inner">
-      <a class="brand" href="#top" aria-label="AOS-Agent 首页">
+      <a class="brand" href="#top" aria-label="Vian 首页">
         <img src="./assets/brand.svg" width="48" height="48" alt="">
-        <span class="brand-text"><strong>AOS-Agent</strong><small>Automotive Agent</small></span>
+        <span class="brand-text"><strong>VianAgent</strong><small>Automotive Agent</small></span>
       </a>
       <nav class="main-nav" id="main-nav" aria-label="主导航">
         <a href="#experience">体验</a>
@@ -35,9 +35,9 @@
         <a href="#capabilities">能力</a>
         <a href="#install">安装</a>
         <a href="#developers">开发者</a>
-        <a class="nav-github" href="https://github.com/Chelase/aos-agent" target="_blank" rel="noopener"><span class="icon i-github" aria-hidden="true"></span>GitHub<span class="sr-only">（新窗口）</span></a>
+        <a class="nav-github" href="https://github.com/Chelase/VianAgent" target="_blank" rel="noopener"><span class="icon i-github" aria-hidden="true"></span>GitHub<span class="sr-only">（新窗口）</span></a>
       </nav>
-      <a class="header-cta" href="{{APK_URL}}" data-download><span class="icon i-download" aria-hidden="true"></span>下载 <span>v{{VERSION}}</span></a>
+      <a class="header-cta" href="{{APK_URL}}" data-download><span class="icon i-download" aria-hidden="true"></span>{{DOWNLOAD_LABEL}} <span>v{{VERSION}}</span></a>
       <button class="menu-toggle" type="button" aria-controls="main-nav" aria-expanded="false" aria-label="打开导航菜单"><span class="icon i-menu" aria-hidden="true"></span></button>
     </div>
   </header>
@@ -52,11 +52,11 @@
       <div class="container hero-inner">
         <div class="hero-copy" data-reveal>
           <p class="eyebrow"><span class="eyebrow-pulse"></span>Android Automotive OS · 开源 AI Agent</p>
-          <h1 id="hero-title">把 Agent，<br><span>放进你的车机。</span></h1>
-          <p class="hero-description">在 Android Automotive OS 上运行的 AI 智能体。连接自己的模型，在真实车机上对话、浏览、扩展工具，并在设备支持时使用语音与本地唤醒。</p>
+          <h1 id="hero-title">把 Vian<br><span>装进你的车机。</span></h1>
+          <p class="hero-description">Vian 是运行在 Android Automotive OS 上的智能副驾。接入自己的模型，在车里对话、浏览网页、查看车辆状态。启用本地唤醒后，试试说「你好维安」。</p>
           <div class="hero-actions">
-            <a class="button button-primary" href="{{APK_URL}}" data-download><span class="icon i-download" aria-hidden="true"></span>下载最新版 <span class="button-version">v{{VERSION}}</span><span class="button-arrow icon i-arrow" aria-hidden="true"></span></a>
-            <a class="button button-ghost" href="https://github.com/Chelase/aos-agent" target="_blank" rel="noopener"><span class="icon i-github" aria-hidden="true"></span>在 GitHub 上查看<span class="sr-only">（新窗口）</span></a>
+            <a class="button button-primary" href="{{APK_URL}}" data-download><span class="icon i-download" aria-hidden="true"></span>{{DOWNLOAD_LABEL}} <span class="button-version">v{{VERSION}}</span><span class="button-arrow icon i-arrow" aria-hidden="true"></span></a>
+            <a class="button button-ghost" href="https://github.com/Chelase/VianAgent" target="_blank" rel="noopener"><span class="icon i-github" aria-hidden="true"></span>在 GitHub 上查看<span class="sr-only">（新窗口）</span></a>
           </div>
           <ul class="compatibility" aria-label="版本与兼容性">
             <li><span class="icon i-android" aria-hidden="true"></span>Android 12+ / API 31+</li>
@@ -76,7 +76,7 @@
                   <span class="chrome-tag">AAOS</span>
                 </div>
                 <button class="screenshot-button" type="button" data-zoom="./assets/screens/home.png" data-caption="首页 · 真车实拍（已裁去系统栏）" aria-label="放大查看车机首页截图">
-                  <img class="hero-screen" src="./assets/screens/home.png" width="1832" height="912" alt="AOS-Agent 首页真车界面：左侧四个导航入口，中间问候与打开对话，底部显示驾驶模式、网络和电量状态" fetchpriority="high">
+                  <img class="hero-screen" src="./assets/screens/home.png" width="1832" height="912" alt="Vian 首页真车界面：左侧四个导航入口，中间问候与打开对话，底部显示驾驶模式、网络和电量状态" fetchpriority="high">
                   <span class="image-hint"><span class="icon i-zoom" aria-hidden="true"></span>查看大图</span>
                 </button>
               </div>
@@ -84,7 +84,7 @@
             <div class="hero-float-wrap">
               <figure class="hero-float-inner screen-frame" data-parallax="0.10">
                 <button class="screenshot-button" type="button" data-zoom="./assets/screens/dark.png" data-caption="夜间主题 · 设置通用页真车实拍" aria-label="放大查看夜间主题截图">
-                  <img src="./assets/screens/dark.png" width="1832" height="912" alt="AOS-Agent 夜间主题设置页真车截图，深蓝背景与浅色文字" loading="lazy">
+                  <img src="./assets/screens/dark.png" width="1832" height="912" alt="Vian 夜间主题设置页真车截图，深蓝背景与浅色文字" loading="lazy">
                 </button>
                 <figcaption><span class="float-dot"></span>夜间主题 · 真车实拍</figcaption>
               </figure>
@@ -147,7 +147,7 @@
               </div>
               <h3 id="scene-title">上车第一眼，就知道一切就绪。</h3>
               <p id="scene-description">居中的品牌问候、打开对话与语音入口，以及驾驶模式、网络和电量三枚实时状态胶囊。设备明细不再占据首页，需要时再进入工程师诊断查看。</p>
-              <a class="text-link" id="scene-link" href="https://github.com/Chelase/aos-agent#车型适配与已知限制"><span id="scene-link-label">了解设备条件</span><span class="icon i-arrow" aria-hidden="true"></span></a>
+              <a class="text-link" id="scene-link" href="https://github.com/Chelase/VianAgent#车型适配与已知限制"><span id="scene-link-label">了解设备条件</span><span class="icon i-arrow" aria-hidden="true"></span></a>
             </div>
           </div>
 
@@ -159,7 +159,7 @@
                 <span class="chrome-tag">真车实拍</span>
               </div>
               <button class="screenshot-button" type="button" id="scene-zoom" data-zoom="./assets/screens/home.png" data-caption="首页 · 真车实拍" aria-label="放大查看当前界面截图">
-                <img id="scene-image" src="./assets/screens/home.png" width="1832" height="912" alt="AOS-Agent 首页真车界面" loading="lazy">
+                <img id="scene-image" src="./assets/screens/home.png" width="1832" height="912" alt="Vian 首页真车界面" loading="lazy">
               </button>
             </div>
             <figcaption id="scene-caption">首页 · 真车实拍（已裁去系统栏）</figcaption>
@@ -193,7 +193,7 @@
             <div class="detail-shot detail-shot-wide">
               <div class="detail-shot-inner" data-parallax="0.04">
                 <button class="screenshot-button" type="button" data-zoom="./assets/screens/dark.png" data-caption="夜间主题 · 设置通用页真车实拍" aria-label="放大查看夜间主题设置页截图">
-                  <img src="./assets/screens/dark.png" width="1832" height="912" alt="AOS-Agent 夜间主题设置页：深蓝背景上的主题、语言、版本与工程师模式入口" loading="lazy">
+                  <img src="./assets/screens/dark.png" width="1832" height="912" alt="Vian 夜间主题设置页：深蓝背景上的主题、语言、版本与工程师模式入口" loading="lazy">
                   <span class="image-hint"><span class="icon i-zoom" aria-hidden="true"></span>查看大图</span>
                 </button>
               </div>
@@ -299,7 +299,7 @@
             <p class="section-description">准备一台允许安装第三方应用的 Android Automotive OS 设备，以及你想使用的模型服务。</p>
             <div class="release-badge">
               <span class="release-dot" aria-hidden="true"></span>
-              <span>最新正式版</span>
+              <span>{{RELEASE_LABEL}}</span>
               <strong>v{{VERSION}}</strong>
               <span class="release-sep" aria-hidden="true"></span>
               <time datetime="{{PUBLISHED_AT}}">{{PUBLISHED_DATE}} 发布</time>
@@ -314,8 +314,8 @@
                 <span class="step-icon"><span class="icon i-download" aria-hidden="true"></span></span>
                 <div>
                   <h3>下载安装</h3>
-                  <p>下载正式 APK，通过车机允许的方式安装。发布包沿用同一签名，可按系统允许的方式覆盖升级。</p>
-                  <a class="text-link" href="{{APK_URL}}" data-download>下载 v{{VERSION}}<span class="icon i-arrow" aria-hidden="true"></span></a>
+                  <p>{{INSTALL_NOTE}}</p>
+                  <a class="text-link" href="{{APK_URL}}" data-download>{{DOWNLOAD_LABEL}} v{{VERSION}}<span class="icon i-arrow" aria-hidden="true"></span></a>
                 </div>
               </div>
             </li>
@@ -326,7 +326,7 @@
                 <div>
                   <h3>配置模型</h3>
                   <p>打开设置 → 模型服务，填入 OpenAI 兼容服务的地址、模型名称及所需 API Key。密钥只保存在应用私有存储，界面遮挡显示。</p>
-                  <a class="text-link" href="https://github.com/Chelase/aos-agent#配置模型服务">查看配置说明<span class="icon i-arrow" aria-hidden="true"></span></a>
+                  <a class="text-link" href="https://github.com/Chelase/VianAgent#配置模型服务">查看配置说明<span class="icon i-arrow" aria-hidden="true"></span></a>
                 </div>
               </div>
             </li>
@@ -337,7 +337,7 @@
                 <div>
                   <h3>开始对话</h3>
                   <p>停车时使用触控、浏览器与语音；行驶受限时进入驾驶遮罩。工程师模式与语言、主题切换都在设置内完成。</p>
-                  <a class="text-link" href="https://github.com/Chelase/aos-agent#车型适配与已知限制">了解设备条件<span class="icon i-arrow" aria-hidden="true"></span></a>
+                  <a class="text-link" href="https://github.com/Chelase/VianAgent#车型适配与已知限制">了解设备条件<span class="icon i-arrow" aria-hidden="true"></span></a>
                 </div>
               </div>
             </li>
@@ -353,12 +353,12 @@
             <p class="section-kicker kicker-light">05 — 开源与扩展</p>
             <h2 id="developers-title">开放能力，<br>一起把车机做好。</h2>
             <p>原生 Kotlin 与 Jetpack Compose，清晰的工具、Skill 与 MCP 扩展入口。以真实设备能力为依据，逐步完善车型适配。</p>
-            <a class="button button-light" href="https://github.com/Chelase/aos-agent" target="_blank" rel="noopener"><span class="icon i-github" aria-hidden="true"></span>查看源码<span class="sr-only">（新窗口）</span><span class="button-arrow icon i-arrow" aria-hidden="true"></span></a>
+            <a class="button button-light" href="https://github.com/Chelase/VianAgent" target="_blank" rel="noopener"><span class="icon i-github" aria-hidden="true"></span>查看源码<span class="sr-only">（新窗口）</span><span class="button-arrow icon i-arrow" aria-hidden="true"></span></a>
           </div>
           <div class="developer-links">
-            <a href="https://github.com/Chelase/aos-agent/blob/main/README.md"><span class="link-copy"><small>01 / 文档</small><strong>从 README 开始</strong><span>安装、构建、测试与代码结构</span></span><span class="icon i-arrow-up" aria-hidden="true"></span></a>
-            <a href="https://github.com/Chelase/aos-agent/issues"><span class="link-copy"><small>02 / 适配</small><strong>参与车型适配</strong><span>提交复现步骤与脱敏后的诊断信息</span></span><span class="icon i-arrow-up" aria-hidden="true"></span></a>
-            <a href="https://github.com/Chelase/aos-agent/blob/main/LICENSE"><span class="link-copy"><small>03 / 许可</small><strong>Apache-2.0</strong><span>允许商用与闭源集成，遵守相关许可与署名</span></span><span class="icon i-arrow-up" aria-hidden="true"></span></a>
+            <a href="https://github.com/Chelase/VianAgent/blob/main/README.md"><span class="link-copy"><small>01 / 文档</small><strong>从 README 开始</strong><span>安装、构建、测试与代码结构</span></span><span class="icon i-arrow-up" aria-hidden="true"></span></a>
+            <a href="https://github.com/Chelase/VianAgent/issues"><span class="link-copy"><small>02 / 适配</small><strong>参与车型适配</strong><span>提交复现步骤与脱敏后的诊断信息</span></span><span class="icon i-arrow-up" aria-hidden="true"></span></a>
+            <a href="https://github.com/Chelase/VianAgent/blob/main/LICENSE"><span class="link-copy"><small>03 / 许可</small><strong>Apache-2.0</strong><span>允许商用与闭源集成，遵守相关许可与署名</span></span><span class="icon i-arrow-up" aria-hidden="true"></span></a>
           </div>
         </div>
       </div>
@@ -370,14 +370,14 @@
           <p class="section-kicker">06 — 常见问题</p>
           <h2 id="faq-title">装车前，<br>你可能想知道。</h2>
           <p class="section-description">还有没覆盖到的问题？可以在 GitHub Issues 里附上设备型号、App 版本与脱敏后的复现步骤。</p>
-          <a class="text-link" href="https://github.com/Chelase/aos-agent/issues">去 GitHub 提问<span class="icon i-arrow" aria-hidden="true"></span></a>
+          <a class="text-link" href="https://github.com/Chelase/VianAgent/issues">去 GitHub 提问<span class="icon i-arrow" aria-hidden="true"></span></a>
         </div>
         <div class="faq-list" data-reveal style="--i:1">
-          <details><summary>这是 Android Auto 投屏应用吗？<span class="icon i-chevron" aria-hidden="true"></span></summary><p>不是。AOS-Agent 是安装在 Android Automotive OS 车机上的原生应用，面向 Android 12 / API 31 及以上设备，不是手机端投屏插件。</p></details>
+          <details><summary>这是 Android Auto 投屏应用吗？<span class="icon i-chevron" aria-hidden="true"></span></summary><p>不是。Vian 是安装在 Android Automotive OS 车机上的原生应用，面向 Android 12 / API 31 及以上设备，不是手机端投屏插件。</p></details>
           <details><summary>可以适配所有车型、控制车辆吗？<span class="icon i-chevron" aria-hidden="true"></span></summary><p>可读取的属性取决于厂商实现和系统授权。当前内置车辆工具以只读查询为主，不承诺通用车型兼容或车辆控制能力；工程师页面可查看能力与缺失原因。</p></details>
           <details><summary>语音和 AI 都能离线运行吗？<span class="icon i-chevron" aria-hidden="true"></span></summary><p>Vosk 唤醒在本地运行，中文模型约 42 MB，需单独下载。完整语音识别与播报取决于系统服务。AI 对话使用你配置的模型服务，是否离线取决于该服务的部署方式。</p></details>
           <details><summary>浏览器支持哪些搜索和网址？<span class="icon i-chevron" aria-hidden="true"></span></summary><p>默认使用必应中国，也可以切换百度、搜狗、Google 与 DuckDuckGo。浏览器放行 HTTP、HTTPS 与局域网地址，同时继续拦截非 HTTP/HTTPS 协议和云元数据等危险地址。</p></details>
-          <details><summary>升级需要卸载旧版本吗？<span class="icon i-chevron" aria-hidden="true"></span></summary><p>正式发布包沿用发布签名，可按系统允许的方式覆盖升级。本地开发包与正式包签名不同，不能直接覆盖正式包。下载校验通过后，应用内更新仍需系统安装器和用户确认。</p></details>
+          <details><summary>安装 Vian 需要卸载旧版本吗？<span class="icon i-chevron" aria-hidden="true"></span></summary><p>不用。Vian 使用新包名 com.vian.agent，可以与 v1.4.0 及更早的版本共存。旧应用的数据不会自动迁移，请在 Vian 中重新配置模型、授权并检查设置，再决定是否卸载旧版。此后的 Vian 正式版可按车机允许的方式覆盖升级。</p></details>
         </div>
       </div>
     </section>
@@ -392,7 +392,7 @@
             <p>从你的模型、你的设备、你的第一句对话开始。</p>
           </div>
           <div class="download-action">
-            <a class="button button-primary button-large" href="{{APK_URL}}" data-download><span class="icon i-download" aria-hidden="true"></span>下载 AOS-Agent <span>v{{VERSION}}</span></a>
+            <a class="button button-primary button-large" href="{{APK_URL}}" data-download><span class="icon i-download" aria-hidden="true"></span>{{DOWNLOAD_LABEL}} <span>v{{VERSION}}</span></a>
             <span class="download-meta">官方 GitHub Release · APK</span>
           </div>
         </div>
@@ -403,13 +403,13 @@
   <footer class="site-footer">
     <div class="container footer-inner">
       <div class="footer-brand">
-        <a class="brand" href="#top" aria-label="回到顶部"><img src="./assets/brand.svg" width="32" height="32" alt=""><span class="brand-text"><strong>AOS-Agent</strong></span></a>
+        <a class="brand" href="#top" aria-label="回到顶部"><img src="./assets/brand.svg" width="32" height="32" alt=""><span class="brand-text"><strong>VianAgent</strong></span></a>
         <p>为 Android Automotive OS 打造的开源车载 Agent。</p>
       </div>
       <div class="footer-links">
         <a href="{{RELEASE_URL}}">发布说明</a>
-        <a href="https://github.com/Chelase/aos-agent/blob/main/NOTICE">第三方声明</a>
-        <a href="https://github.com/Chelase/aos-agent/issues">反馈问题</a>
+        <a href="https://github.com/Chelase/VianAgent/blob/main/NOTICE">第三方声明</a>
+        <a href="https://github.com/Chelase/VianAgent/issues">反馈问题</a>
         <a href="#top">回到顶部</a>
       </div>
       <p class="footer-copy">Copyright 2026 Chelase · Apache-2.0</p>

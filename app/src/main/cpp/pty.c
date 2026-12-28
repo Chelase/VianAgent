@@ -1,5 +1,5 @@
 /*
- * PTY 桥接：openptm → fork/exec → 与 Java 层 (com.aos.agent.terminal.JNI) 对接。
+ * PTY 桥接：openptm → fork/exec → 与 Java 层 (com.vian.agent.terminal.JNI) 对接。
  * Android bionic 无 openpty()，按 Termux 同款思路直接操作 /dev/ptmx。
  */
 #include <jni.h>
@@ -61,7 +61,7 @@ static void free_string_array(char **strings) {
 }
 
 JNIEXPORT jint JNICALL
-Java_com_aos_agent_terminal_JNI_createSubprocess(
+Java_com_vian_agent_terminal_JNI_createSubprocess(
         JNIEnv *env, jclass clazz,
         jstring cmd, jstring cwd,
         jobjectArray args, jobjectArray envVars,
@@ -135,7 +135,7 @@ Java_com_aos_agent_terminal_JNI_createSubprocess(
 }
 
 JNIEXPORT void JNICALL
-Java_com_aos_agent_terminal_JNI_setPtyWindowSize(
+Java_com_vian_agent_terminal_JNI_setPtyWindowSize(
         JNIEnv *env, jclass clazz, jint fd, jint rows, jint columns) {
     struct winsize size;
     memset(&size, 0, sizeof(size));
@@ -145,7 +145,7 @@ Java_com_aos_agent_terminal_JNI_setPtyWindowSize(
 }
 
 JNIEXPORT jint JNICALL
-Java_com_aos_agent_terminal_JNI_waitFor(JNIEnv *env, jclass clazz, jint processId) {
+Java_com_vian_agent_terminal_JNI_waitFor(JNIEnv *env, jclass clazz, jint processId) {
     int status = 0;
     if (waitpid(processId, &status, 0) < 0) return -1;
     if (WIFEXITED(status)) return WEXITSTATUS(status);
@@ -154,6 +154,6 @@ Java_com_aos_agent_terminal_JNI_waitFor(JNIEnv *env, jclass clazz, jint processI
 }
 
 JNIEXPORT void JNICALL
-Java_com_aos_agent_terminal_JNI_close(JNIEnv *env, jclass clazz, jint fileDescriptor) {
+Java_com_vian_agent_terminal_JNI_close(JNIEnv *env, jclass clazz, jint fileDescriptor) {
     close(fileDescriptor);
 }

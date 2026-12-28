@@ -15,7 +15,7 @@ val keystoreProps = Properties().apply {
 fun signingSecret(name: String): String? =
     (
         keystoreProps.getProperty(name)
-            ?: System.getenv("AOS_SIGNING_" + name.uppercase())
+            ?: System.getenv("VIAN_SIGNING_" + name.uppercase())
         )?.takeIf { it.isNotBlank() }
 
 val releaseKeystoreFile = signingSecret("storeFile")?.let { rootProject.file(it) }
@@ -28,7 +28,7 @@ val releaseVersionCode = providers.gradleProperty("VERSION_CODE").orNull?.toIntO
 val releaseVersionName = providers.gradleProperty("VERSION_NAME").orNull ?: "1.0"
 
 android {
-    namespace = "com.aos.agent"
+    namespace = "com.vian.agent"
     compileSdk {
         version = release(36) {
             minorApiLevel = 1
@@ -36,7 +36,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.aos.agent"
+        applicationId = "com.vian.agent"
         minSdk = 31
         targetSdk = 36
         versionCode = releaseVersionCode
@@ -77,7 +77,7 @@ android {
             // 这样车上可以同时留着正式版日常用、debug 版做断点与 Apply Changes。
             applicationIdSuffix = ".debug"
             versionNameSuffix = "-debug"
-            manifestPlaceholders["appLabel"] = "AOS-Agent Debug"
+            manifestPlaceholders["appLabel"] = "Vian Debug"
         }
         release {
             optimization {
@@ -114,7 +114,7 @@ val releaseBuildRequested = project.gradle.startParameter.taskNames.any {
 }
 if (releaseBuildRequested && !releaseSigningReady) {
     throw GradleException(
-        "缺少发布签名材料：需要 keystore.properties 或 AOS_SIGNING_* 环境变量" +
+        "缺少发布签名材料：需要 keystore.properties 或 VIAN_SIGNING_* 环境变量" +
             "（storeFile/storePassword/keyAlias[/keyPassword]）。" +
             "生产包必须签名，不产出装不上的未签名 APK。",
     )

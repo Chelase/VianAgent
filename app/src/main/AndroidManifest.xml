@@ -45,7 +45,7 @@
     <uses-permission android:name="android.car.permission.CAR_ENERGY" />
 
     <application
-        android:name=".AOSAgentApplication"
+        android:name=".VianAgentApplication"
         android:allowBackup="true"
         android:networkSecurityConfig="@xml/network_security_config"
         android:dataExtractionRules="@xml/data_extraction_rules"
@@ -55,7 +55,7 @@
         android:localeConfig="@xml/locales_config"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
-        android:theme="@style/Theme.AOSAgent"
+        android:theme="@style/Theme.VianAgent"
         tools:targetApi="34">
 
         <activity
@@ -74,7 +74,7 @@
             android:foregroundServiceType="specialUse">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="AOSAgent core runtime" />
+                android:value="Vian core runtime" />
         </service>
 
         <!-- 升级包在缓存目录，安装器是另一个 uid，只能用 content URI 授权给它读 -->

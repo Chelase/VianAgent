@@ -47,7 +47,7 @@
 - 定位：原生 Android LLM 聊天客户端，多 provider 切换，7.6k★，极活跃（2026-09-13 当天有提交）。官网 rikka-ai.com。
 - 技术栈：Kotlin + Compose + Material You + Navigation 3，Koin DI，DataStore + Room，OkHttp + kotlinx-serialization。**多模块化清晰**：`ai`（provider 层）、`search`（搜索聚合）、`speech`、`highlight`（代码高亮/Markdown/LaTeX/Mermaid）、`oauth`、`workspace`（PRoot Linux Agent 环境）、`material3` 等。
 - 能力：OpenAI/Google/Anthropic 兼容 + 自定义 baseURL/请求头/请求体；MCP；联网搜索（Exa/Tavily/智谱/Brave/Perplexity 等）；ChatGPT 式记忆；消息分支；多模态输入；SillyTavern 角色卡。
-- License：**AGPL-3.0**——最强传染，任何代码复制都会迫使 aos-agent 整体 AGPL，不可复用。
+- License：**AGPL-3.0**——最强传染，任何代码复制都会迫使 VianAgent 整体 AGPL，不可复用。
 
 借鉴点：
 1. `ai` 模块的 provider 抽象与自定义 baseURL/headers 设计——MVP Step 2 `LlmRouter` 的首选参照。
@@ -58,11 +58,11 @@
 
 ## 决策建议
 
-1. **不 fork、不整体复用**：三个项目的执行底座（无障碍/Shizuku/PRoot/浏览器）在 AAOS 车机上均不可用或受限，且协议均不友好；aos-agent 的差异化价值（Car API、AOC 接入、驾驶场景）三者都不具备，fork 无收益。
-2. **现有 aos-agent 架构不必推翻**：现仓库仅 ~17 个文件的薄壳，重写成本本就低，但四层架构与 MVP 计划不与上述任何项目冲突；正确姿势是「自有薄核心 + 按上文借鉴点抄设计」。
+1. **不 fork、不整体复用**：三个项目的执行底座（无障碍/Shizuku/PRoot/浏览器）在 AAOS 车机上均不可用或受限，且协议均不友好；VianAgent 的差异化价值（Car API、AOC 接入、驾驶场景）三者都不具备，fork 无收益。
+2. **现有 VianAgent 架构不必推翻**：现仓库仅 ~17 个文件的薄壳，重写成本本就低，但四层架构与 MVP 计划不与上述任何项目冲突；正确姿势是「自有薄核心 + 按上文借鉴点抄设计」。
 3. **MVP 计划的修订吸收**：
    - Step 2 `LlmRouter` 参照 rikkahub `ai` 模块 + OpenMinis `LLMProvider` 接口形态（流式 Flow、baseURL 归一化、thinking 钳制）。
    - Step 3 `ToolSystem` 吸收 Operit 三级权限模型 + OpenMinis `ToolLoopDetector`/`ToolJsonRepair`/步数上限。
    - Step 5 AOC skill_request 处理参照 OpenMinis `HeadlessChatRunner` 无头模式。
    - Skill 定义格式继续对齐 Claude SKILL.md 风格（OpenMinis 已验证该模式在 Android 端可行）。
-4. **若未来 aos-agent 整体转 AGPL 开源**，rikkahub 的 `ai`/`search` 模块可重新评估复用；当前生态定位（对接 AOC、可能系统级化）下不建议。
+4. **若未来 VianAgent 整体转 AGPL 开源**，rikkahub 的 `ai`/`search` 模块可重新评估复用；当前生态定位（对接 AOC、可能系统级化）下不建议。

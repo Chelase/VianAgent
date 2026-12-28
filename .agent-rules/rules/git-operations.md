@@ -7,7 +7,7 @@
 ## 2. 远端平台
 
 - 远端平台：GitHub
-- 远端：`origin` → `https://github.com/Chelase/aos-agent.git`（公开仓库）
+- 远端：`origin` → `https://github.com/Chelase/VianAgent.git`（公开仓库）
 - 默认分支：`main`，本地 `main` 跟踪 `origin/main`
 - 推送前留意工作区状态与改动范围，避免把无关改动带进去。
 
@@ -37,7 +37,7 @@
 
 已安装并认证（`github.com`，账号 `Chelase`，https）。
 
-- 仓库：`Chelase/aos-agent`（公开），默认分支 `main`。
+- 仓库：`Chelase/VianAgent`（公开），默认分支 `main`。
 - PR / Issue / CI 查看优先使用 `gh`，也可按需使用网页。
 
 ```powershell

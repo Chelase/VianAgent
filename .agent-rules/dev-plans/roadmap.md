@@ -71,7 +71,7 @@
 
 ## Batch 2: 核心功能
 
-**目标：** 建立 AOS-Agent 的核心产品价值，而不是只停留在系统壳。
+**目标：** 建立 VianAgent 的核心产品价值，而不是只停留在系统壳。
 
 **范围：**
 - CLI 终端（真实 shell）
@@ -136,7 +136,7 @@
 - 目标形态：**轻量但强大 + 任意车机可运行**（minSdk 31；能力运行期探测降级；release 整包基线 20.8MB）
 - Batch 1 冻结部分回归本路线图：系统面板 ✅ 已完成（2026-10-02）；工程师模式最小版 / 自检报告 / 电源监听待排期
 
-> 批次外交付：UI 视觉不单独排计划，token 在 `app/src/main/java/com/aos/agent/ui/theme/`，
+> 批次外交付：UI 视觉不单独排计划，token 在 `app/src/main/java/com/vian/agent/ui/theme/`，
 > 约束见 [../mechanisms/ui/ui-design-system.md](../mechanisms/ui/ui-design-system.md)。
 
 

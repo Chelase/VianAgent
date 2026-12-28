@@ -6,7 +6,7 @@
 
 ## 直接引入的终端源码
 
-`app/src/main/java/com/aos/agent/terminal/` 下 14 个 Java 文件源自 Termux `terminal-emulator` v0.118.1；Kotlin 会话宿主与 PTY 桥接属于本项目集成。来源见 [Termux 上游模块](https://github.com/termux/termux-app/tree/v0.118.1/terminal-emulator)。
+`app/src/main/java/com/vian/agent/terminal/` 下 14 个 Java 文件源自 Termux `terminal-emulator` v0.118.1；Kotlin 会话宿主与 PTY 桥接属于本项目集成。来源见 [Termux 上游模块](https://github.com/termux/termux-app/tree/v0.118.1/terminal-emulator)。
 
 [该版本的上游许可声明](https://github.com/termux/termux-app/blob/v0.118.1/LICENSE.md)说明：Termux 主仓库使用 GPLv3-only，但 `terminal-emulator` / `terminal-view` 中使用的 Terminal Emulator for Android 代码是 Apache-2.0 例外。本项目使用此处的终端仿真代码，不以 Termux 主应用的整体许可证替代模块核对。
 

@@ -91,7 +91,7 @@
 
 ## 维护方式
 
-- **排查**：`adb logcat -s AOSWakeWord AOSAgent.Service AOSWakeModel`——起停、循环异常、模型安装失败都有日志；
+- **排查**：`adb logcat -s VianWakeWord VianAgent.Service VianWakeModel`——起停、循环异常、模型安装失败都有日志；
   `dumpsys notification --noredact | grep android.text` 看通知是否变成"正在听唤醒词"。
 - **验证（模拟器可验）**：设置页改名 → 说法标签与开关标签、通知文案跟随；勾选说法 → 日志出现成对 stopped/started；
   工程师页进出 → 计数清零；模型下载进度到 100% 后显示"已就绪"。

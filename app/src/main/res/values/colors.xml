@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- 启动窗口背景与 ui/theme/Color.kt 双主题对齐；品牌图标底色与 artwork/aos-agent-icon.svg 同源。 -->
-    <color name="aos_bg_primary">#FFF5F7FB</color>
-    <color name="aos_bg_primary_dark">#FF060B16</color>
-    <color name="aos_icon_background">#FF0B57D0</color>
+    <!-- 启动窗口背景与 ui/theme/Color.kt 双主题对齐；品牌图标底色与 artwork/vian-icon.svg 同源。 -->
+    <color name="vian_bg_primary">#FFF5F7FB</color>
+    <color name="vian_bg_primary_dark">#FF060B16</color>
+    <color name="vian_icon_background">#FF0B57D0</color>
 </resources>

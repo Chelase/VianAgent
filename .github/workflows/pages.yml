@@ -47,7 +47,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh api repos/Chelase/aos-agent/releases/latest > "$RUNNER_TEMP/latest-release.json"
+          gh api repos/Chelase/VianAgent/releases/latest > "$RUNNER_TEMP/latest-release.json"
           python site/scripts/sync_release.py --input "$RUNNER_TEMP/latest-release.json"
       - name: 元数据测试与静态站点检查
         run: |

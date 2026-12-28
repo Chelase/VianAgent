@@ -5,7 +5,15 @@ import re
 from datetime import datetime
 from pathlib import Path
 
-REPOSITORY = "https://github.com/Chelase/aos-agent"
+REPOSITORY = "https://github.com/Chelase/VianAgent"
+LEGACY_VERSION = "1.4.0"
+
+
+def apk_filename(version):
+    # The last pre-rename release retains its original, signed APK.
+    if version == LEGACY_VERSION:
+        return "aos-agent-1.4.0.apk"
+    return f"VianAgent-{version}.apk"
 
 
 def from_github(release):
@@ -18,7 +26,7 @@ def from_github(release):
     release_url = f"{REPOSITORY}/releases/tag/{tag}"
     if release.get("html_url") != release_url:
         raise ValueError("Release must belong to the official repository")
-    filename = f"aos-agent-{version}.apk"
+    filename = apk_filename(version)
     matches = [a for a in release.get("assets", []) if a.get("name") == filename]
     if len(matches) != 1:
         raise ValueError("Exactly one matching APK is required")
@@ -41,7 +49,7 @@ def validate(data):
     tag = f"v{version}"
     if data.get("tag") != tag:
         raise ValueError("Version and tag differ")
-    if data.get("apkUrl") != f"{REPOSITORY}/releases/download/{tag}/aos-agent-{version}.apk":
+    if data.get("apkUrl") != f"{REPOSITORY}/releases/download/{tag}/{apk_filename(version)}":
         raise ValueError("APK URL is not the official version asset")
     if data.get("releaseUrl") != f"{REPOSITORY}/releases/tag/{tag}":
         raise ValueError("Invalid release URL")

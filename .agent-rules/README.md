@@ -1,4 +1,4 @@
-# aos-agent Agent 规则统筹
+# VianAgent Agent 规则统筹
 
 > 本规则链路由 `project-rule-chain-init` 技能初始化生成，已按任务实际需要做去强制化重构。
 >

@@ -16,7 +16,7 @@
 
 - 技能给出前端栈建议时，本项目原生 UI 对应 `--stack jetpack-compose`。
 - 脚本入口：`python .agents/skills/ui-ux-pro-max/scripts/search.py`（本机已验证 Python 3.14 可跑，`jetpack-compose` 库有数据）。
-- 已有设计系统：`app/src/main/java/com/aos/agent/ui/theme/`（Color / Type / Dimens）+ `ui/components/`，约束见 `../mechanisms/ui/ui-design-system.md`。延续既有风格时先读这两处；不必另建第二套设计规范。
+- 已有设计系统：`app/src/main/java/com/vian/agent/ui/theme/`（Color / Type / Dimens）+ `ui/components/`，约束见 `../mechanisms/ui/ui-design-system.md`。延续既有风格时先读这两处；不必另建第二套设计规范。
 
 ## 2. 技能上下文的真来源映射
 
@@ -25,7 +25,7 @@
 | 技能想要的 | 本仓库的真来源 |
 |---|---|
 | PRODUCT.md（产品与用户） | `../mechanisms/core/requirements-analysis.md`、`../docs/unified-ecosystem-vision.md` |
-| DESIGN.md（视觉世界） | `../mechanisms/ui/ui-design-system.md`、`app/src/main/java/com/aos/agent/ui/theme/`、`ui/components/` |
+| DESIGN.md（视觉世界） | `../mechanisms/ui/ui-design-system.md`、`app/src/main/java/com/vian/agent/ui/theme/`、`ui/components/` |
 | CONTEXT.md（领域词表） | `../mechanisms/` 各文档中的对象与字段命名 |
 | ADR（架构决策记录） | 决策写进 `../dev-plans/`，稳定事实写进 `../mechanisms/` |
 

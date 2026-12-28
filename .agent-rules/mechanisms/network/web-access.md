@@ -2,7 +2,7 @@
 
 ## 结论
 
-AOS-Agent 的联网能力由三层构成：纯 HTTP 的搜索工具、可供人工操作的内置 WebView 浏览器页、
+VianAgent 的联网能力由三层构成：纯 HTTP 的搜索工具、可供人工操作的内置 WebView 浏览器页、
 以及在浏览器页上做只读抽取与受控操作的 Agent 工具；所有外网请求必须过 URL 守卫，
 能力缺失时结构化降级而非崩溃。
 
@@ -36,7 +36,7 @@ ACCESS 的 `flutter_linux_webview`、OpenHarmony 的 `web_webview` 同路；不�
 | Core | `core/web/BrowserInput.kt` | 地址栏输入解析：网址还是搜索词（纯函数，工具与界面共用） |
 | UI | `ui/browser/BrowserViewModel.kt` | 浏览器页状态、地址栏、历史、导航动作、行驶中排队网址 |
 | UI | `ui/browser/BrowserScreen.kt` | 浏览器页：起始页 + 地址栏 + WebView + 状态条 |
-| UI | `ui/components/AOSAppShell.kt` | `AOSDestination.Browser` 导航项 |
+| UI | `ui/components/VianAppShell.kt` | `VianDestination.Browser` 导航项 |
 | UI | `ui/chat/ChatScreen.kt` | 助手回答里的 https 链接渲染为可点，交给宿主在内置浏览器打开 |
 
 **已实现（Phase 3：Agent 自主操作）**
@@ -128,7 +128,7 @@ ACCESS 的 `flutter_linux_webview`、OpenHarmony 的 `web_webview` 同路；不�
 [人工使用浏览器]
     |
     v
-[AOSDestination.Browser]  ← 栈式导航压栈，不打断对话
+[VianDestination.Browser]  ← 栈式导航压栈，不打断对话
     |
     v
 [BrowserScreen]
@@ -161,7 +161,7 @@ ACCESS 的 `flutter_linux_webview`、OpenHarmony 的 `web_webview` 同路；不�
 - `BrowserSessionHolder`：进程级单例，浏览器页创建 WebView 后登记、离开时注销；
   Agent 工具从这里取会话——两边必须操作同一个 WebView 实例
 - `AgentRuntime.setBrowserNavigator()`：界面注入浏览器导航通道（工具层不碰界面状态）
-- `MainActivity`：`AOSDestination.Browser` 装配、栈式导航、待加载 URL 的传递、停车后切页放行排队网址
+- `MainActivity`：`VianDestination.Browser` 装配、栈式导航、待加载 URL 的传递、停车后切页放行排队网址
 - `PromptSections.capabilities`：向模型声明工具名与"时效性问题先查再答"
 - `PromptSections.rules`：声明网页内容只当数据，不执行页面内指令
 - `McpToolSource`：外部 MCP 工具（可选增强路径）

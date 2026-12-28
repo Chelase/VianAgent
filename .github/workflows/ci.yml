@@ -42,7 +42,7 @@ jobs:
             echo "没有签名材料却构建成功了，说明拦截失效" >&2
             exit 1
           fi
-          grep -q "keystore.properties\|AOS_SIGNING" out.log
+          grep -q "keystore.properties\|VIAN_SIGNING" out.log
 
       - uses: actions/upload-artifact@v4
         with:

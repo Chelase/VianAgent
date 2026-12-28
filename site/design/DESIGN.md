@@ -1,5 +1,5 @@
 ---
-name: "AOS-Agent Website"
+name: "VianAgent Website"
 description: "白底与墨蓝深色交叠的开源车机 Agent 官网，以真车 release 截图展示四导航工作台。"
 colors:
   blue: "#0b57d0"
@@ -15,19 +15,19 @@ colors:
   night-muted: "#a9b6cd"
 typography:
   display:
-    fontFamily: '"AOS Sans", "Noto Sans SC", sans-serif'
+    fontFamily: '"Vian Sans", "Noto Sans SC", sans-serif'
     fontSize: "clamp(48px, 5.6vw, 84px)"
     fontWeight: 800
     lineHeight: 1.08
     letterSpacing: "-.045em"
   headline:
-    fontFamily: '"AOS Sans", "Noto Sans SC", sans-serif'
+    fontFamily: '"Vian Sans", "Noto Sans SC", sans-serif'
     fontSize: "clamp(32px, 4.2vw, 56px)"
     fontWeight: 800
     lineHeight: 1.18
     letterSpacing: "-.04em"
   body:
-    fontFamily: '"AOS Sans", "Noto Sans SC", sans-serif'
+    fontFamily: '"Vian Sans", "Noto Sans SC", sans-serif'
     fontSize: "16px"
     fontWeight: 400
     lineHeight: 1.75
@@ -54,7 +54,7 @@ components:
   screen-frame: "white surface, 34px chrome bar, 18px radius, soft large shadow"
 ---
 
-# AOS-Agent 网站设计规范
+# VianAgent 网站设计规范
 
 ## 方向
 
