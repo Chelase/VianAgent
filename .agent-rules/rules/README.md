@@ -25,3 +25,4 @@
 - `complex-feature-mechanism.md` — 复杂跨模块功能可参考的机制文档约定。
 - `skill-capture.md` — 技能沉淀建议（何时值得固化成本项目技能、怎么维护）。
 - `execution-behavior.md` — 汇报风格与执行行为约定。
+- `device-debugging.md` — 只允许真机/真实车机调试，无真机只写代码；真车只装签名 release，截图与日志先脱敏再入库。

@@ -75,8 +75,8 @@ Agent 引擎侧零改动：`AgentRuntime.send()` 每次发送前重读 `LlmConfi
 
 ## 维护方式
 
-- **新增**：改动后验证顺序 = `:app:testDebugUnitTest` 全绿 → 模拟器开 App（服务起，装脚本）→ 终端/run-as 驱动 `aos-llm set/use/rm` 全链路 → 对话页确认新配置生效。
+- **新增**：改动后验证顺序 = `:app:testDebugUnitTest` 全绿 → 有真机时在真实车机安装签名 release（服务起，装脚本）→ 终端驱动 `aos-llm set/use/rm` 全链路 → 对话页确认新配置生效；无真机时做到编译与 JVM 验证，并按 [`../rules/device-debugging.md`](../rules/device-debugging.md) 记录待真机验证项。
 - **排查**：脚本报"广播未送达"= 应用进程没在运行或接收器没注册（查 Manifest）；`status` 显示旧值 = 有人写配置没刷镜像（查约束 1）；`aos-llm: not found` = 安装失败（查 `LlmCliInstaller` 日志 tag `AOSAgent.LlmCli`）；命令有回执但没生效 = 看回执里的错误原因（接收器消息会如实回显）。
-- **模拟器/调试驱动**：`adb shell run-as com.aos.agent --user 10 sh files/bin/aos-llm <命令>`（debug 包，与终端同 uid 等效）；注意模拟器是 AAOS 双用户，包跑在 user 10。触屏拼音 IME 会把半角转全角，`adb shell input text` 无法可靠键入命令，用 run-as 替代。
+- **shell 侧驱动（历史记录）**：`adb shell run-as com.aos.agent --user 10 sh files/bin/aos-llm <命令>` 曾在 debug 包上验证；现行规则禁止真车安装 debug 包、不改用 run-as 绕过正式包边界，终端侧通过应用内终端或真机 release 的正式能力验证即可。AAOS 为双用户时按 `id -u` 传入正确 `--user`。
 
 > 更新时间：2026-10-25（模拟器全链路实测；adb 直发结论、--user 显式、别名与 keep 语义回写）

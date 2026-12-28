@@ -80,6 +80,7 @@
 - `rules/skill-routing.md` — 界面/UI 与工程化架构任务的技能建议、真来源映射与车机约束。
 - `rules/skill-capture.md` — 技能沉淀建议（何时固化、怎么维护）。
 - `rules/execution-behavior.md` — 汇报与执行风格。
+- `rules/device-debugging.md` — 只用真机调试；无真机只写代码，禁止模拟器；真车只装签名 release，素材先脱敏。
 
 ## 6. 当前机制文档
 
