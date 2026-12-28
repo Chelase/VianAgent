@@ -21,23 +21,14 @@ class ReleaseMetadataTest(unittest.TestCase):
     def test_published_official_release_is_extracted(self):
         self.assertEqual(self.data, from_github(self.release))
 
-    def test_only_last_legacy_release_keeps_old_filename(self):
-        for version, expected, wrong in [
-            ("1.4.0", "aos-agent-1.4.0.apk", "VianAgent-1.4.0.apk"),
-            ("1.5.0", "VianAgent-1.5.0.apk", "aos-agent-1.5.0.apk"),
-        ]:
-            with self.subTest(version=version):
-                tag = "v" + version
-                release = dict(self.release, tag_name=tag, html_url=f"{REPOSITORY}/releases/tag/{tag}")
-                url = f"{REPOSITORY}/releases/download/{tag}/"
-                asset = dict(self.release["assets"][0], name=expected, browser_download_url=url + expected)
-                result = from_github(dict(release, assets=[asset]))
-                self.assertEqual(result["apkUrl"], url + expected)
-                bad = dict(asset, name=wrong, browser_download_url=url + wrong)
-                with self.assertRaises(ValueError):
-                    from_github(dict(release, assets=[bad]))
-                with self.assertRaises(ValueError):
-                    validate(dict(result, apkUrl=url + wrong))
+    def test_legacy_apk_cannot_be_offered_as_vian(self):
+        name = f"aos-agent-{self.data['version']}.apk"
+        url = f"{REPOSITORY}/releases/download/{self.data['tag']}/{name}"
+        asset = dict(self.release["assets"][0], name=name, browser_download_url=url)
+        with self.assertRaises(ValueError):
+            from_github(dict(self.release, assets=[asset]))
+        with self.assertRaises(ValueError):
+            validate(dict(self.data, apkUrl=url))
 
     def test_draft_and_prerelease_cannot_become_download(self):
         for key in ["draft", "prerelease"]:

@@ -18,7 +18,7 @@ python -m http.server 4173 --directory site/dist
 ## 版本与部署
 
 - 本地和 PR 使用 `data/release.json` 中已验证的正式版本。
-- v1.4.0 的附件沿用历史文件名，下载按钮会标明「下载旧版」。此后正式版需要匹配 `VianAgent-<版本>.apk`，校验通过后按钮自动切换为「下载 Vian」。页面展示的真车截图来自更名前的测试版本。
+- 官网只接受 `VianAgent-<版本>.apk`。更名前的版本保留在 GitHub Releases。页面展示的真车截图来自更名前的测试版本。
 - main 部署时，工作流读取本仓库最新正式 Release，校验 tag、官方 APK 地址、大小和 SHA-256 后再构建；错误会停止部署。
 - `.github/workflows/pages.yml` 处理网站 PR 检查、main 发布、手动部署，以及 `Release` 成功后的版本刷新。
 - APK 保留在 GitHub Releases。网页不直接调用 GitHub API，不包含凭据、遥测或 API Key 输入。

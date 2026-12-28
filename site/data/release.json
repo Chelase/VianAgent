@@ -1,9 +1,9 @@
 {
-  "version": "1.4.0",
-  "tag": "v1.4.0",
-  "publishedAt": "2026-11-05T12:33:38Z",
-  "apkUrl": "https://github.com/Chelase/VianAgent/releases/download/v1.4.0/aos-agent-1.4.0.apk",
-  "releaseUrl": "https://github.com/Chelase/VianAgent/releases/tag/v1.4.0",
-  "size": 43342344,
-  "sha256": "6521d38205f5c1166459f946dc647f147cc52e409d6401ae2ed2c02f2675cf10"
+  "version": "1.5.0",
+  "tag": "v1.5.0",
+  "publishedAt": "2026-12-28T08:47:19Z",
+  "apkUrl": "https://github.com/Chelase/VianAgent/releases/download/v1.5.0/VianAgent-1.5.0.apk",
+  "releaseUrl": "https://github.com/Chelase/VianAgent/releases/tag/v1.5.0",
+  "size": 44101493,
+  "sha256": "7d1dffdcbc8c8342e79828d30749554c75fce4565440ba28b3155561ce3f5d56"
 }

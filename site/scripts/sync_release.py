@@ -6,13 +6,9 @@ from datetime import datetime
 from pathlib import Path
 
 REPOSITORY = "https://github.com/Chelase/VianAgent"
-LEGACY_VERSION = "1.4.0"
 
 
 def apk_filename(version):
-    # The last pre-rename release retains its original, signed APK.
-    if version == LEGACY_VERSION:
-        return "aos-agent-1.4.0.apk"
     return f"VianAgent-{version}.apk"
 
 

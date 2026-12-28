@@ -8,7 +8,7 @@ import shutil
 from datetime import datetime
 from pathlib import Path
 from urllib.parse import urlparse
-from sync_release import LEGACY_VERSION, validate
+from sync_release import validate
 
 SITE = Path(__file__).resolve().parents[1]
 DIST = SITE / "dist"
@@ -30,12 +30,7 @@ def build():
     (DIST / "scripts").mkdir()
     shutil.copy2(SITE / "scripts/site.js", DIST / "scripts/site.js")
     checksum = lambda name: hashlib.sha256((SITE / name).read_bytes()).hexdigest()[:12]
-    legacy = data["version"] == LEGACY_VERSION
     values = {"SITE_URL": site_url, "VERSION": data["version"], "APK_URL": data["apkUrl"],
-              "DOWNLOAD_LABEL": "下载旧版" if legacy else "下载 Vian",
-              "RELEASE_LABEL": "更名前版本" if legacy else "Vian 正式版",
-              "INSTALL_NOTE": ("当前提供更名前的安装包。Vian 首个正式版发布后，下载链接会自动切换。"
-                               if legacy else "下载 Vian 安装包，通过车机允许的方式安装。首次使用请配置模型服务。"),
               "RELEASE_URL": data["releaseUrl"], "PUBLISHED_AT": data["publishedAt"],
               "PUBLISHED_DATE": datetime.fromisoformat(data["publishedAt"].replace("Z", "+00:00")).date().isoformat(),
               "CSS_HASH": checksum("styles/site.css"), "JS_HASH": checksum("scripts/site.js")}
