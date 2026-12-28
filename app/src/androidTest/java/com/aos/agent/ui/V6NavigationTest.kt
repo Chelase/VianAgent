@@ -36,37 +36,62 @@ class V6NavigationTest {
             .putExtra(MainActivity.EXTRA_PREVIEW_DRIVE_RESTRICTED, restricted))
     }
 
+    private fun assertHomeDisplayed() {
+        compose.onNodeWithText("你好，我是", substring = true).assertIsDisplayed()
+    }
+
     @Test fun railNavigatesFourDestinationsAndSystemBackReturnsHome() {
-        launch().use { scenario ->
-            compose.onNodeWithText("AOSAgent").assertIsDisplayed()
+        launch().use {
+            assertHomeDisplayed()
             capture("home")
             listOf(
                 Triple(R.string.action_chat, R.string.chat_empty_title, "chat"),
-                Triple(R.string.action_settings, R.string.settings_capabilities, "settings"),
-                Triple(R.string.nav_engineer, R.string.engineer_title, "engineer"),
+                Triple(R.string.nav_browser, R.string.browser_home_title, "browser"),
+                Triple(R.string.action_settings, R.string.settings_save_model, "settings"),
             ).forEach { (labelRes, expectedRes, name) ->
                 var label = ""
                 var expected = ""
-                scenario.onActivity { label = it.getString(labelRes); expected = it.getString(expectedRes) }
+                it.onActivity { activity ->
+                    label = activity.getString(labelRes)
+                    expected = activity.getString(expectedRes)
+                }
                 compose.onAllNodesWithText(label).onFirst().performClick()
                 compose.onNodeWithText(expected).assertExists()
                 compose.waitForIdle()
                 capture(name)
-                scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
-                compose.onNodeWithText("AOSAgent").assertIsDisplayed()
+                it.onActivity { activity -> activity.onBackPressedDispatcher.onBackPressed() }
+                assertHomeDisplayed()
             }
+        }
+    }
+
+    @Test fun engineerModeIsReachedFromSettingsAndBackReturnsToSettings() {
+        launch().use {
+            compose.onAllNodesWithText("设置").onFirst().performClick()
+            compose.onNodeWithText("通用").performClick()
+            compose.onNodeWithTag("settings_engineer").performScrollTo().performClick()
+            compose.onNodeWithText("工程师模式").assertIsDisplayed()
+            capture("engineer")
+            var engineer = ""
+            it.onActivity { activity -> engineer = activity.getString(R.string.engineer_title) }
+            it.onActivity { activity -> activity.onBackPressedDispatcher.onBackPressed() }
+            compose.onNodeWithText(engineer).assertDoesNotExist()
+            compose.onNodeWithText("通用").assertIsDisplayed()
+            it.onActivity { activity -> activity.onBackPressedDispatcher.onBackPressed() }
+            assertHomeDisplayed()
         }
     }
 
     @Test fun drivingDisablesTechnicalEntriesAndCoversChatUntilReturningHome() {
         launch(restricted = true).use {
-            compose.onAllNodesWithText("终端").assertCountEquals(0)
-            compose.onNodeWithText("工程").assertIsNotEnabled()
+            compose.onAllNodesWithText("工程").assertCountEquals(0)
+            compose.onAllNodesWithText("浏览器").onFirst().assertIsNotEnabled()
+            compose.onAllNodesWithText("设置").onFirst().assertIsNotEnabled()
             compose.onAllNodesWithText("对话").onFirst().performClick()
             compose.onNodeWithText("行驶中 · 只用语音").assertIsDisplayed()
             capture("drive-mask")
             compose.onNodeWithText("返回首页").performClick()
-            compose.onNodeWithText("AOSAgent").assertIsDisplayed()
+            assertHomeDisplayed()
         }
     }
 

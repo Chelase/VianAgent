@@ -6,7 +6,6 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.test.platform.app.InstrumentationRegistry
 import com.aos.agent.R
 import com.aos.agent.runtime.RuntimeStatus
 import com.aos.agent.ui.components.AOSAppShell
@@ -35,7 +34,7 @@ class ChatLinkTest {
                         status = RuntimeStatus.EMPTY.copy(llmConfigured = true, llmDescribe = "fixture"),
                         busy = false,
                         voiceState = VoiceUiState(blockedReasonRes = R.string.voice_err_no_service),
-                        onBackClick = {},
+                        onOpenSettings = {},
                         onSend = {},
                         onVoiceToggle = {},
                         onOpenLink = onOpenLink,
@@ -61,29 +60,34 @@ class ChatLinkTest {
     }
 
     @Test
-    fun internalAddressesAreNotRenderedAsLinks() {
+    fun assistantLanAndHttpLinksUseEmbeddedBrowser() {
         var opened: String? = null
+        val url = "http://192.168.0.1/"
+        render(listOf(ChatEntry.Assistant(url))) { opened = it }
+        compose.onNodeWithText(url).performClick()
+        assertEquals(url, opened)
+    }
+
+    @Test
+    fun metadataAddressCannotBeOpened() {
+        var opened: String? = null
+        val url = "http://169.254.169.254/"
         render(
             listOf(
-                ChatEntry.Assistant("内网地址 https://192.168.0.1/ 不可点"),
+                ChatEntry.Assistant(url),
             ),
         ) { opened = it }
 
-        // 内网地址根本不该出现在可点链接里
-        compose.onNodeWithText("内网地址 https://192.168.0.1/ 不可点").assertIsDisplayed()
+        compose.onNodeWithText(url).assertIsDisplayed().performClick()
         assertNull(opened)
     }
 
     @Test
-    fun plainHttpIsNotRenderedAsLink() {
+    fun userInputIsKeptAsPlainText() {
         var opened: String? = null
-        render(
-            listOf(
-                ChatEntry.Assistant("明文地址 http://example.com 不该可点"),
-            ),
-        ) { opened = it }
-
-        compose.onNodeWithText("明文地址 http://example.com 不该可点").assertIsDisplayed()
+        val url = "https://example.com"
+        render(listOf(ChatEntry.User(url))) { opened = it }
+        compose.onNodeWithText(url).assertIsDisplayed().performClick()
         assertNull(opened)
     }
 }

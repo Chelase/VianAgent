@@ -1,8 +1,23 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- v11 瓷窗：浏览器方窗 + 经纬线 + 窑点。 -->
-<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="28dp" android:height="28dp" android:viewportWidth="24" android:viewportHeight="24">
-    <path android:pathData="M4,5 L20,5 L20,19 L4,19 Z" android:fillColor="@android:color/transparent" android:strokeColor="#FFFFFFFF" android:strokeWidth="2" android:strokeLineJoin="round" />
-    <path android:pathData="M4,9.5 L20,9.5" android:strokeColor="#FFFFFFFF" android:strokeWidth="2" android:strokeLineCap="round" />
-    <path android:pathData="M12,9.5 L12,19 M8.5,12.5 L8.5,19 M15.5,12.5 L15.5,19" android:strokeColor="#FFFFFFFF" android:strokeWidth="1.6" android:strokeLineCap="round" />
-    <path android:pathData="M7,7 m-1,0 a1,1 0,1 0,2,0 a1,1 0,1 0,-2,0" android:fillColor="#FFFFFFFF" />
+<!-- 现代线性图标：浏览器地球（与 BrowserIcons.Globe 同源比例）。 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="28dp" android:height="28dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+    <path
+        android:pathData="M12,3.5 A8.5,8.5 0,1 0,12,20.5 A8.5,8.5 0,1 0,12,3.5"
+        android:fillColor="@android:color/transparent"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.9" />
+    <path
+        android:pathData="M3.8,12 L20.2,12"
+        android:fillColor="@android:color/transparent"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.9"
+        android:strokeLineCap="round" />
+    <path
+        android:pathData="M12,3.5 C14.7,6 15.8,8.8 15.8,12 C15.8,15.2 14.7,18 12,20.5 C9.3,18 8.2,15.2 8.2,12 C8.2,8.8 9.3,6 12,3.5 Z"
+        android:fillColor="@android:color/transparent"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.8"
+        android:strokeLineJoin="round" />
 </vector>

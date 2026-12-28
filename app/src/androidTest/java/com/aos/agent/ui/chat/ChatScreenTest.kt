@@ -1,6 +1,7 @@
 package com.aos.agent.ui.chat
 
 import android.graphics.Bitmap
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.platform.app.InstrumentationRegistry
@@ -9,6 +10,7 @@ import com.aos.agent.runtime.RuntimeStatus
 import com.aos.agent.ui.components.AOSAppShell
 import com.aos.agent.ui.components.AOSDestination
 import com.aos.agent.ui.theme.AOSAgentTheme
+import com.aos.agent.ui.voice.VoicePhase
 import com.aos.agent.ui.voice.VoiceUiState
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -34,7 +36,12 @@ class ChatScreenTest {
                 }
             }
         }
-        compose.onNodeWithText("vehicle_status  {}").assertExists()
+        compose.onNodeWithText("test fixture: battery=78%").assertDoesNotExist()
+        compose.onNodeWithText("vehicle_status").performClick()
+        compose.onNodeWithText("{}").assertExists()
+        compose.onNodeWithText("test fixture: battery=78%").assertExists()
+        compose.onNodeWithText("vehicle_status").performClick()
+        compose.onNodeWithText("test fixture: battery=78%").assertDoesNotExist()
         val send = InstrumentationRegistry.getInstrumentation().targetContext.getString(R.string.chat_send)
         compose.onNodeWithText(send).assertIsNotEnabled()
         captureFixture()
@@ -59,6 +66,70 @@ class ChatScreenTest {
         val label = InstrumentationRegistry.getInstrumentation().targetContext.getString(R.string.voice_action_listen)
         compose.onNodeWithContentDescription(label).assertIsEnabled().performClick()
         assertEquals(1, requests)
+    }
+
+    @Test fun unconfiguredModelOffersSettingsBeforeSending() {
+        var opened = false
+        compose.setContent {
+            AOSAgentTheme {
+                ChatScreen(emptyList(), RuntimeStatus.EMPTY, false, VoiceUiState(),
+                    { opened = true }, { error("No model configured") }, {})
+            }
+        }
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        compose.onNodeWithText(context.getString(R.string.chat_set_up_model)).performClick()
+        assertEquals(true, opened)
+        compose.onNode(hasSetTextAction()).performTextInput("draft")
+        compose.onNodeWithText(context.getString(R.string.chat_send)).assertIsNotEnabled()
+        compose.onNode(hasSetTextAction()).performImeAction()
+        compose.onNodeWithText("draft").assertExists()
+    }
+
+    @Test fun partialSpeechKeepsKeyboardDraftAndCannotBeSubmittedTwice() {
+        var sent: String? = null
+        val voice = mutableStateOf(VoiceUiState(usable = true))
+        compose.setContent {
+            AOSAgentTheme {
+                ChatScreen(emptyList(), RuntimeStatus.EMPTY.copy(llmConfigured = true),
+                    false, voice.value, {}, { sent = it }, {})
+            }
+        }
+        compose.onNode(hasSetTextAction()).performTextInput("draft")
+        compose.runOnIdle { voice.value = voice.value.copy(phase = VoicePhase.LISTENING, partial = "spoken") }
+        compose.onAllNodesWithText("spoken").assertCountEquals(1)
+        compose.onNodeWithText("draft").assertExists()
+        compose.onNode(hasSetTextAction()).performImeAction()
+        assertEquals(null, sent)
+        compose.runOnIdle { voice.value = VoiceUiState(usable = true) }
+        compose.onNodeWithText("spoken").assertDoesNotExist()
+        compose.onNode(hasSetTextAction()).performImeAction()
+        assertEquals("draft", sent)
+    }
+
+    @Test fun newSessionButtonAppearsOnlyWhenIdleWithEntriesAndInvokesClear() {
+        var cleared = 0
+        val entries = mutableStateOf<List<ChatEntry>>(emptyList())
+        val busy = mutableStateOf(false)
+        compose.setContent {
+            AOSAgentTheme {
+                ChatScreen(
+                    entries = entries.value,
+                    status = RuntimeStatus.EMPTY.copy(llmConfigured = true),
+                    busy = busy.value,
+                    voiceState = VoiceUiState(),
+                    onOpenSettings = {},
+                    onSend = {},
+                    onVoiceToggle = {},
+                    onClearSession = { cleared++ },
+                )
+            }
+        }
+        compose.onNodeWithTag("chat_new_session").assertDoesNotExist()
+        compose.runOnIdle { entries.value = listOf(ChatEntry.User("你好")) }
+        compose.onNodeWithTag("chat_new_session").assertIsDisplayed().performClick()
+        assertEquals(1, cleared)
+        compose.runOnIdle { busy.value = true }
+        compose.onNodeWithTag("chat_new_session").assertDoesNotExist()
     }
 
     private fun captureFixture() {

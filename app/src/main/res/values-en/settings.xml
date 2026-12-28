@@ -1,0 +1,13 @@
+<resources>
+    <string name="settings_general">General</string>
+    <string name="settings_mcp_delete_prompt">Delete “%1$s”?</string>
+    <string name="settings_mcp_confirm">Confirm deletion</string>
+    <string name="settings_mcp_cancel">Cancel</string>
+    <string name="settings_tts_unavailable">This device has no speech synthesis service.</string>
+    <string name="settings_echo_hint">Requires echo cancellation so the assistant does not interrupt its own playback.</string>
+    <string name="settings_wake_label">Voice wake</string>
+    <string name="settings_wake_notice">When enabled, the microphone stays on. Wake phrases are detected on this device. Audio is never stored.</string>
+    <string name="settings_name_note">Wake phrases use this name. Chinese names work best.</string>
+    <string name="settings_wake_install">Download wake model (about 42 MB)</string>
+    <string name="settings_bare_note">Mentioning this name in conversation can wake the assistant.</string>
+</resources>

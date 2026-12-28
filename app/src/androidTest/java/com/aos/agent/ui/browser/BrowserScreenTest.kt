@@ -120,7 +120,7 @@ class BrowserScreenTest {
 
             // 切回首页：会话与多标签应保持存活，不丢失页面状态
             compose.onAllNodesWithText(context.getString(R.string.nav_home)).onFirst().performClick()
-            compose.onNodeWithText("AOSAgent").assertIsDisplayed()
+            compose.onNodeWithTag("home_screen").assertIsDisplayed()
             compose.waitForIdle()
             assertNotNull("切离浏览器后会话应继续保活", BrowserSessionHolder.current())
             assertEquals(2, BrowserSessionHolder.current()?.listTabs()?.size)
@@ -139,7 +139,7 @@ class BrowserScreenTest {
             compose.onAllNodesWithText(context.getString(R.string.nav_browser)).onFirst().performClick()
             compose.onNodeWithTag("browser_omnibox").assertIsDisplayed()
             scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
-            compose.onNodeWithText("AOSAgent").assertIsDisplayed()
+            compose.onNodeWithTag("home_screen").assertIsDisplayed()
         }
     }
 

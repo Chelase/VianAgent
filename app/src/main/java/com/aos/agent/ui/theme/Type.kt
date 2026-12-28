@@ -7,10 +7,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 
-/**
- * v11 排版：窑瓷。标题收紧不撑爆，眉题大字距，数值等宽。
- * 车机 792px 高下 display 只到 40sp，headline 到 28sp，保证双语不断尾。
- */
+/** 中英文标题与导航共用系统字形，等宽字体只用于数据与终端。 */
 private val uiFont = FontFamily.SansSerif
 private val dataFont = FontFamily.Monospace
 
@@ -26,20 +23,14 @@ val AOSTypography = Typography(
     bodyMedium = TextStyle(fontFamily = uiFont, fontWeight = FontWeight.Normal, fontSize = 20.sp, lineHeight = 30.sp),
     bodySmall = TextStyle(fontFamily = uiFont, fontWeight = FontWeight.Normal, fontSize = 17.sp, lineHeight = 25.sp),
     labelLarge = TextStyle(fontFamily = uiFont, fontWeight = FontWeight.SemiBold, fontSize = 19.sp, lineHeight = 27.sp, letterSpacing = 0.01f.em),
-    labelMedium = TextStyle(fontFamily = uiFont, fontWeight = FontWeight.Medium, fontSize = 15.sp, lineHeight = 21.sp, letterSpacing = 0.08f.em),
+    labelMedium = TextStyle(fontFamily = uiFont, fontWeight = FontWeight.Medium, fontSize = 16.sp, lineHeight = 22.sp),
     labelSmall = TextStyle(fontFamily = uiFont, fontWeight = FontWeight.Normal, fontSize = 16.sp, lineHeight = 23.sp),
 )
 
-/** 窑瓷眉题：小字 + 大字距，全部大写使用。 */
+/** 工具栏及内容分组标题。 */
 val aosLegendStyle = TextStyle(
     fontFamily = uiFont, fontWeight = FontWeight.SemiBold,
-    fontSize = 15.sp, lineHeight = 22.sp, letterSpacing = 0.14f.em,
-)
-
-/** 数值上方的 overline 标签。 */
-val aosOverlineStyle = TextStyle(
-    fontFamily = uiFont, fontWeight = FontWeight.Medium,
-    fontSize = 13.sp, lineHeight = 19.sp, letterSpacing = 0.16f.em,
+    fontSize = 17.sp, lineHeight = 24.sp, letterSpacing = 0.01f.em,
 )
 
 object AOSDataText {

@@ -1,9 +1,13 @@
 package com.aos.agent.ui.settings
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -14,10 +18,8 @@ import org.junit.Rule
 import org.junit.Test
 
 /**
- * 设置页的界面契约：保存按钮在必填项为空时必须禁用，点击后回传的就是输入框里的值。
- *
- * 用 Compose 测试而不是 adb 输入：这台模拟器的 `input text` 会把 `.` `/` `:`
- * 打成全角字符，测不出真实输入链路。
+ * 设置页的界面契约：保存按钮在必填项为空或未变化时禁用，点击后回传输入框里的值；
+ * MCP 来源需要先选中才允许删除，并在删除前二次确认。
  */
 class SettingsScreenTest {
 
@@ -27,12 +29,15 @@ class SettingsScreenTest {
     @Test
     fun saveModelButtonIsDisabledUntilUrlAndModelAreFilled() {
         var saved: Triple<String, String, String>? = null
+        var current by mutableStateOf<Triple<String, String, String>?>(null)
         composeRule.setContent {
             SettingsScreen(
-                currentLlm = null,
+                currentLlm = current,
                 mcpServers = emptyList(),
-                onBackClick = {},
-                onSaveModel = { url, model, key -> saved = Triple(url, model, key) },
+                onSaveModel = { url, model, key ->
+                    saved = Triple(url, model, key)
+                    current = Triple(url, model, key)
+                },
                 onSaveMcp = { _, _ -> },
                 onDeleteMcp = {},
             )
@@ -51,23 +56,27 @@ class SettingsScreenTest {
     }
 
     @Test
-    fun existingSourcesAreListedAndDeletableOnlyWhenSelected() {
+    fun existingSourcesAreListedAndDeletableOnlyAfterSelectionAndConfirm() {
         val servers = listOf(McpServerConfig(id = "fixture", url = "http://localhost:9101/mcp"))
         var deleted: String? = null
         composeRule.setContent {
             SettingsScreen(
                 currentLlm = Triple("https://a/v1", "m", "k"),
                 mcpServers = servers,
-                onBackClick = {},
                 onSaveModel = { _, _, _ -> },
                 onSaveMcp = { _, _ -> },
                 onDeleteMcp = { deleted = it },
             )
         }
 
-        composeRule.onNodeWithText("http://localhost:9101/mcp · ask").performScrollTo().assertExists()
-        // 来源名默认填 fixture，命中已有条目，删除按钮应可用
+        composeRule.onNodeWithText("http://localhost:9101/mcp").performScrollTo().assertExists()
+        composeRule.onNodeWithText("ask").assertExists()
+        // 未选中来源时删除入口不出现
+        composeRule.onNodeWithText("删除来源").assertDoesNotExist()
+
+        composeRule.onNodeWithTag("settings_mcp_source_fixture").performScrollTo().performClick()
         composeRule.onNodeWithText("删除来源").performScrollTo().assertIsEnabled().performClick()
+        composeRule.onNodeWithTag("settings_mcp_confirm").assertIsDisplayed().performClick()
         assertEquals("fixture", deleted)
     }
 
@@ -77,7 +86,6 @@ class SettingsScreenTest {
             SettingsScreen(
                 currentLlm = null,
                 mcpServers = emptyList(),
-                onBackClick = {},
                 onSaveModel = { _, _, _ -> },
                 onSaveMcp = { _, _ -> },
                 onDeleteMcp = {},
@@ -85,6 +93,6 @@ class SettingsScreenTest {
         }
 
         composeRule.onNodeWithText("尚未添加任何 MCP 来源").performScrollTo().assertExists()
-        composeRule.onNodeWithText("删除来源").performScrollTo().assertIsNotEnabled()
+        composeRule.onNodeWithText("删除来源").assertDoesNotExist()
     }
 }

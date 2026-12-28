@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- v11 窑瓷：主资源=瓷釉日间；dark=墨蓝夜；icon=窑变钴蓝。Compose 内取色走 theme token，这里只给窗口底。 -->
+    <!-- 启动窗口背景与 ui/theme/Color.kt 双主题对齐；品牌图标底色与 artwork/aos-agent-icon.svg 同源。 -->
     <color name="aos_bg_primary">#FFF5F7FB</color>
     <color name="aos_bg_primary_dark">#FF060B16</color>
-    <color name="aos_icon_background">#FF1638A8</color>
+    <color name="aos_icon_background">#FF0B57D0</color>
 </resources>

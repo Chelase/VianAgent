@@ -1,0 +1,13 @@
+<resources>
+    <string name="settings_general">通用</string>
+    <string name="settings_mcp_delete_prompt">删除来源“%1$s”？</string>
+    <string name="settings_mcp_confirm">确认删除</string>
+    <string name="settings_mcp_cancel">取消</string>
+    <string name="settings_tts_unavailable">本机未提供语音播报服务。</string>
+    <string name="settings_echo_hint">设备需要支持回声消除，否则播报可能被误判为人声。</string>
+    <string name="settings_wake_label">语音唤醒</string>
+    <string name="settings_wake_notice">开启后麦克风持续监听，唤醒词在本机识别，音频不保存。</string>
+    <string name="settings_name_note">名字会用于生成唤醒词，建议使用中文。</string>
+    <string name="settings_wake_install">下载唤醒模型（约 42 MB）</string>
+    <string name="settings_bare_note">日常对话提到名字也可能唤醒助手。</string>
+</resources>

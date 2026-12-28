@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="chat_compose_hint">Ask a question</string>
+    <string name="chat_set_up_model">Set up a model to send messages</string>
+    <string name="chat_tool_done">Done</string>
+    <string name="chat_tool_rejected">Declined</string>
+    <string name="chat_tool_timeout">Timed out</string>
+    <string name="chat_tool_unavailable">Unavailable</string>
+    <string name="chat_tool_failed">Failed</string>
+    <string name="chat_tool_args_label">Arguments</string>
+    <string name="chat_tool_result_label">Result</string>
+    <string name="chat_new_session">New chat</string>
+    <string name="drive_voice_tap_mic">Tap the microphone to speak</string>
+</resources>

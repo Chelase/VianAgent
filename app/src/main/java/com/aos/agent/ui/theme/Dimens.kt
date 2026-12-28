@@ -2,7 +2,7 @@ package com.aos.agent.ui.theme
 
 import androidx.compose.ui.unit.dp
 
-/** v11 共享尺寸：窑瓷密排，卡片 16dp 瓷边圆角，触控不低于 72dp。 */
+/** 页面、面板与工具栏共用节奏，常规操作至少 72dp。 */
 object AOSSpacing {
     val xxs = 2.dp
     val xs = 4.dp
@@ -15,11 +15,9 @@ object AOSSpacing {
 
 object AOSSizing {
     val safeZone = 24.dp
-    val cardCorner = 16.dp
-    val controlCorner = 10.dp
-    val mastCorner = 20.dp
-    val mastItemCorner = 14.dp
-    val cardPadding = 20.dp
+    val cardCorner = 24.dp
+    val controlCorner = 16.dp
+    val cardPadding = 24.dp
     val touchTarget = 72.dp
     val driveTarget = 88.dp
     val badgeHeight = 36.dp
@@ -30,16 +28,15 @@ object AOSSizing {
     val statusHalo = 16.dp
     val topBarHeight = 76.dp
     val logoSize = 48.dp
-    val mastMarkSize = 56.dp
-    val heroMarkSize = 64.dp
     val chevronSize = 24.dp
     val borderWidth = 1.dp
     val hairline = 1.dp
-    val railWidth = 100.dp
+    val railWidth = 104.dp
     val railCompactWidth = 88.dp
-    val railItem = 80.dp
-    val railItemHeight = 72.dp
-    val iconSize = 26.dp
+    val railIndicatorWidth = 72.dp
+    val railIndicatorHeight = 44.dp
+    val railItemHeight = driveTarget
+    val iconSize = 28.dp
     val paneMinWidth = 1150.dp
     val sidebarWidth = 360.dp
     val contentMaxWidth = 900.dp

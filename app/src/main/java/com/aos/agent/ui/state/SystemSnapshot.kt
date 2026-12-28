@@ -10,42 +10,31 @@ import com.aos.agent.system.vehicle.AndroidVehicleReader
 import com.aos.agent.system.vehicle.VehicleBatteryReader
 import com.aos.agent.system.vehicle.VehiclePropertyAllowlist
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 /** 首页使用的实时系统快照；连接和定时任务跟随调用页面释放。 */
-class SystemSnapshot internal constructor(initial: SystemInfo) {
-    var info by mutableStateOf(initial.copy(battery = BatterySnapshot(null, null)))
-        internal set
-    var batteryStatus by mutableStateOf<DegradeStatus?>(null)
-        internal set
-    var updatedAt by mutableStateOf("")
-        internal set
-    internal var refreshAction: () -> Unit = {}
-    fun refresh() = refreshAction()
-}
+data class SystemSnapshot(val info: SystemInfo, val batteryStatus: DegradeStatus? = null)
 
 @Composable
-fun rememberSystemSnapshot(provider: SystemInfoProvider): SystemSnapshot {
+fun rememberSystemSnapshot(provider: SystemInfoProvider, initial: SystemInfo): SystemSnapshot {
     val context = LocalContext.current
-    val snapshot = remember(provider) { SystemSnapshot(provider.collect()) }
+    // 等待首次 VHAL 合并，避免先展示车机系统广播的占位电量。
+    var snapshot by remember(provider) {
+        mutableStateOf(SystemSnapshot(initial.copy(battery = BatterySnapshot(null, null))))
+    }
     val vehicle = remember(context) { AndroidVehicleReader(context) }
     val reader = remember(vehicle) { VehicleBatteryReader(vehicle, VehiclePropertyAllowlist.parseAsset(context)) }
-    val scope = rememberCoroutineScope()
-    suspend fun reload() {
-        val collected = provider.collect()
-        val battery = reader.read()
-        val merged = collected.battery.withVehicleLevel(battery.levelPercent)
-        snapshot.info = collected.copy(battery = merged)
-        snapshot.batteryStatus = if (merged.levelPercent == null) battery.unavailableStatus else null
-        snapshot.updatedAt = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
-    }
-    SideEffect { snapshot.refreshAction = { scope.launch { reload() } } }
     DisposableEffect(vehicle) { onDispose { vehicle.close() } }
     LaunchedEffect(provider, reader) {
-        while (true) { reload(); delay(5_000) }
+        while (true) {
+            val collected = provider.collect()
+            val battery = reader.read()
+            val merged = collected.battery.withVehicleLevel(battery.levelPercent)
+            snapshot = SystemSnapshot(
+                info = collected.copy(battery = merged),
+                batteryStatus = if (merged.levelPercent == null) battery.unavailableStatus else null,
+            )
+            delay(5_000)
+        }
     }
     return snapshot
 }

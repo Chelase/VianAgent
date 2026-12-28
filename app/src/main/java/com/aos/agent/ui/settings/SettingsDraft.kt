@@ -14,12 +14,9 @@ class SettingsDraft {
     var baseUrl by mutableStateOf("")
     var model by mutableStateOf("")
     var apiKey by mutableStateOf("")
-    var mcpName by mutableStateOf("fixture")
-    var mcpUrl by mutableStateOf("http://localhost:9101/mcp")
-    var hint by mutableStateOf<String?>(null)
+    var mcpName by mutableStateOf("")
+    var mcpUrl by mutableStateOf("")
     var agentNameDraft by mutableStateOf("")
-    var showKey by mutableStateOf(false)
-    internal var modelDraftLoaded = false
     internal var modelDraftEdited = false
     internal var agentNameEdited = false
 }

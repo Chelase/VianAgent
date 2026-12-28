@@ -1,340 +1,296 @@
 package com.aos.agent.ui.home
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import com.aos.agent.R
 import com.aos.agent.core.tools.DegradeStatus
+import com.aos.agent.data.store.DEFAULT_AGENT_NAME
+import com.aos.agent.system.NetworkTransport
 import com.aos.agent.system.SystemInfo
 import com.aos.agent.system.SystemInfoProvider
-import com.aos.agent.ui.components.*
-import com.aos.agent.ui.theme.*
-import com.aos.agent.ui.voice.VoiceUiState
+import com.aos.agent.ui.browser.BrowserIcons
+import com.aos.agent.ui.components.AOSBrandBadge
+import com.aos.agent.ui.components.AOSLabels
+import com.aos.agent.ui.components.AOSStatusDot
+import com.aos.agent.ui.components.AOSStatusTone
 import com.aos.agent.ui.state.rememberSystemSnapshot
+import com.aos.agent.ui.theme.AOSSizing
+import com.aos.agent.ui.theme.AOSSpacing
+import com.aos.agent.ui.voice.VoiceMicButton
+import com.aos.agent.ui.voice.VoicePhase
+import com.aos.agent.ui.voice.VoiceStatusLine
+import com.aos.agent.ui.voice.VoiceUiState
 
-/** v12 首页：左座舱主舱（窑蓝整块）+ 车辆与设备，右快捷方格 + 系统状态一览（合并原系统面板）。 */
+/** 首页只有对话与语音两个动作。驾驶受限时不提供键盘入口或系统授权弹窗。 */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun HomeScreen(
     systemInfo: SystemInfo,
-    currentLanguageLabel: String,
-    targetLanguageLabel: String,
-    languageSwitchable: Boolean,
+    onChatClick: () -> Unit,
+    onVoiceClick: () -> Unit,
+    agentName: String = DEFAULT_AGENT_NAME,
     driveRestricted: Boolean = false,
     driveStateKnown: Boolean = true,
-    onEngineerModeClick: () -> Unit,
-    onChatClick: () -> Unit,
-    onSettingsClick: () -> Unit,
-    onLanguageToggle: () -> Unit,
     provider: SystemInfoProvider? = null,
     voiceState: VoiceUiState = VoiceUiState(),
-    appVersionLabel: String = "",
 ) {
-    val snapshot = provider?.let { rememberSystemSnapshot(it) }
+    val snapshot = provider?.let { rememberSystemSnapshot(it, systemInfo) }
     val info = snapshot?.info ?: systemInfo
-    val driveLabel = stringResource(when {
-        !driveStateKnown -> R.string.status_drive_mode_unknown
-        driveRestricted -> R.string.status_drive_mode_driving
-        else -> R.string.status_drive_mode_parked
-    })
-    val ready = stringResource(R.string.badge_ready)
-    val networkLabel = AOSLabels.networkLabel(info.networkTransport)
-    val batteryLabel = info.battery.levelPercent?.let { "$it%" }
-        ?: stringResource(R.string.value_unavailable)
-    val batteryDetailLabel = batteryLevelLabel(info.battery.levelPercent, snapshot?.batteryStatus)
-
-    Column(
-        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
-            .padding(AOSSizing.safeZone).verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(AOSSpacing.lg),
+    val canRequestMic = voiceState.needsPermission && !driveRestricted
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .testTag("home_screen")
+            .background(MaterialTheme.colorScheme.background)
+            .verticalScroll(rememberScrollState())
+            .padding(AOSSizing.safeZone),
+        contentAlignment = Alignment.Center,
     ) {
-        // 顶状态带：细信号行，不再是大横幅
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(AOSSpacing.sm),
-            modifier = Modifier.fillMaxWidth(),
+        Column(
+            modifier = Modifier.widthIn(max = AOSSizing.contentMaxWidth).fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(AOSSpacing.xl),
         ) {
-            AOSStatusDot(AOSStatusTone.SUCCESS)
-            Text(
-                stringResource(R.string.status_agent_standby) + " · " + driveLabel + " · " + networkLabel,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(Modifier.weight(1f))
-            Text(appVersionLabel, style = AOSDataText.standard, color = AOSTheme.textTertiary)
-        }
-        BoxWithConstraints(Modifier.fillMaxWidth()) {
-            val wide = maxWidth >= AOSSizing.paneMinWidth
-            val cockpit: @Composable (Modifier) -> Unit = { mod ->
-                CockpitCluster(
-                    vehicleName = info.manufacturer + " " + info.model,
-                    summary = info.summary,
-                    driveLabel = driveLabel,
-                    networkLabel = networkLabel,
-                    batteryLabel = batteryLabel,
-                    ctaLabel = stringResource(R.string.action_chat),
-                    onCtaClick = onChatClick,
-                    modifier = mod,
-                )
-            }
-            val grid: @Composable (Modifier) -> Unit = { mod ->
-                Row(mod.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(AOSSpacing.md)) {
-                    HomeTile(stringResource(R.string.action_chat), ready, true, onChatClick, Modifier.weight(1f))
-                    HomeTile(
-                        stringResource(R.string.home_voice),
-                        if (voiceState.usable) ready else stringResource(voiceState.blockedReasonRes ?: R.string.voice_err_no_service),
-                        voiceState.usable, onChatClick, Modifier.weight(1f),
-                    )
-                }
-            }
-            val statusPanel: @Composable (Modifier) -> Unit = { mod ->
-                AOSCard(mod) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(AOSSpacing.md),
-                    ) {
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(AOSSpacing.xs)) {
-                            AOSSectionTitle(
-                                overline = stringResource(R.string.section_system),
-                                title = stringResource(R.string.home_at_a_glance),
-                            )
-                            snapshot?.let {
-                                Text(
-                                    text = stringResource(R.string.panel_updated_at, it.updatedAt),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                        }
-                        if (snapshot != null) {
-                            AOSSecondaryButton(
-                                text = stringResource(R.string.panel_action_refresh),
-                                onClick = snapshot::refresh,
-                            )
-                        }
-                    }
-                    Spacer(Modifier.height(AOSSpacing.md))
-                    AOSSectionHeader(stringResource(R.string.section_power))
-                    Spacer(Modifier.height(AOSSpacing.xs))
-                    AOSDataRow(stringResource(R.string.label_battery_level), batteryDetailLabel)
-                    AOSRowDivider()
-                    AOSDataRow(
-                        stringResource(R.string.label_battery_state),
-                        AOSLabels.batteryStateLabel(info.battery),
-                    )
-                    Spacer(Modifier.height(AOSSpacing.md))
-                    AOSSectionHeader(stringResource(R.string.section_network))
-                    Spacer(Modifier.height(AOSSpacing.xs))
-                    AOSDataRow(stringResource(R.string.label_network), networkLabel)
-                    Spacer(Modifier.height(AOSSpacing.md))
-                    AOSSectionHeader(stringResource(R.string.section_platform))
-                    Spacer(Modifier.height(AOSSpacing.xs))
-                    AOSDataRow(stringResource(R.string.label_android_version), info.androidVersion)
-                    AOSRowDivider()
-                    AOSDataRow(stringResource(R.string.label_api_level), info.sdkInt.toString())
-                    AOSRowDivider()
-                    AOSDataRow(
-                        stringResource(R.string.label_automotive),
-                        stringResource(if (info.isAutomotive) R.string.value_yes else R.string.value_no),
-                    )
-                }
-            }
-            val vehicle: @Composable (Modifier) -> Unit = { mod ->
-                AOSCard(mod) {
-                    AOSSectionTitle(
-                        overline = stringResource(R.string.home_vehicle),
-                        title = info.manufacturer + " " + info.model,
-                    )
-                    Spacer(Modifier.height(AOSSpacing.md))
-                    AOSDataRow(stringResource(R.string.label_manufacturer), info.manufacturer)
-                    AOSRowDivider()
-                    AOSDataRow(stringResource(R.string.label_brand), info.brand)
-                    AOSRowDivider()
-                    AOSDataRow(stringResource(R.string.label_model), info.model)
-                    AOSRowDivider()
-                    AOSDataRow(stringResource(R.string.label_device), info.device)
-                    AOSRowDivider()
-                    AOSDataRow(
-                        stringResource(R.string.status_platform),
-                        stringResource(if (info.isAutomotive) R.string.status_platform_automotive else R.string.status_platform_generic),
-                    )
-                    AOSRowDivider()
-                    AOSDataRow(stringResource(R.string.status_drive_mode), driveLabel)
-                    Spacer(Modifier.height(AOSSpacing.md))
-                    AOSLanguageSwitch(
-                        currentLanguageLabel, targetLanguageLabel,
-                        stringResource(R.string.language_switch_description), onLanguageToggle,
-                        enabled = languageSwitchable,
-                        disabledLabel = stringResource(R.string.language_follow_system),
-                        disabledReason = stringResource(R.string.language_follow_system_reason),
-                    )
-                }
-            }
-            if (wide) {
-                Row(horizontalArrangement = Arrangement.spacedBy(AOSSpacing.md)) {
-                    Column(Modifier.weight(1.05f), verticalArrangement = Arrangement.spacedBy(AOSSpacing.md)) {
-                        cockpit(Modifier.fillMaxWidth())
-                        vehicle(Modifier.fillMaxWidth())
-                    }
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(AOSSpacing.md)) {
-                        grid(Modifier.fillMaxWidth())
-                        statusPanel(Modifier.fillMaxWidth())
-                    }
-                }
-            } else {
-                Column(verticalArrangement = Arrangement.spacedBy(AOSSpacing.md)) {
-                    cockpit(Modifier.fillMaxWidth())
-                    grid(Modifier.fillMaxWidth())
-                    statusPanel(Modifier.fillMaxWidth())
-                    vehicle(Modifier.fillMaxWidth())
-                }
-            }
-        }
-        if (driveRestricted) Text(
-            stringResource(R.string.drive_entry_unavailable),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
-}
-
-/** 左座舱：整块窑蓝，标题 + 大驾驶态 + 网络/电量 + 白色主行动。 */
-@Composable
-private fun CockpitCluster(
-    vehicleName: String,
-    summary: String?,
-    driveLabel: String,
-    networkLabel: String,
-    batteryLabel: String,
-    ctaLabel: String,
-    onCtaClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Column(
-        modifier = modifier
-            .clip(RoundedCornerShape(AOSSizing.cardCorner))
-            .background(MaterialTheme.colorScheme.primary)
-            .padding(AOSSpacing.xl),
-        verticalArrangement = Arrangement.spacedBy(AOSSpacing.sm),
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(AOSSpacing.md),
-        ) {
-            Box(
-                Modifier.size(AOSSizing.heroMarkSize).clip(CircleShape).background(Color.White),
-                contentAlignment = Alignment.Center,
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(AOSSpacing.lg),
             ) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_brand_mark),
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(AOSSizing.logoSize),
-                )
-            }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(AOSSpacing.xs)) {
+                if (!driveRestricted) AOSBrandBadge(size = 80.dp)
                 Text(
-                    vehicleName.uppercase(),
-                    style = aosOverlineStyle,
-                    color = Color.White.copy(alpha = 0.75f),
-                    maxLines = 1,
-                )
-                Text(
-                    driveLabel,
+                    text = if (driveRestricted) stringResource(R.string.drive_mask_title)
+                        else stringResource(R.string.home_greeting, agentName),
                     style = MaterialTheme.typography.displayLarge,
-                    color = Color.White,
-                    maxLines = 1,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
-        }
-        summary?.let {
-            Text(
-                it, style = MaterialTheme.typography.bodySmall,
-                color = Color.White.copy(alpha = 0.8f),
-                maxLines = 2,
-            )
-        }
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(AOSSpacing.md),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(networkLabel, style = AOSDataText.standard, color = Color.White)
-            Text("·", style = AOSDataText.standard, color = Color.White.copy(alpha = 0.6f))
-            Text(batteryLabel, style = AOSDataText.standard, color = Color.White)
-            Spacer(Modifier.weight(1f))
-            Box(
-                Modifier
-                    .heightIn(min = AOSSizing.touchTarget)
-                    .clip(CircleShape)
-                    .background(Color.White)
-                    .clickable(onClick = onCtaClick)
-                    .padding(horizontal = AOSSpacing.xl, vertical = AOSSpacing.md),
-                contentAlignment = Alignment.Center,
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(AOSSpacing.md),
             ) {
-                Text(ctaLabel, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(AOSSpacing.md, Alignment.CenterHorizontally),
+                    verticalArrangement = Arrangement.spacedBy(AOSSpacing.md),
+                ) {
+                    if (!driveRestricted) {
+                        OpenChatButton(
+                            onClick = onChatClick,
+                            modifier = Modifier.align(Alignment.CenterVertically),
+                        )
+                    }
+                    VoiceMicButton(
+                        phase = voiceState.phase,
+                        enabled = voiceState.usable || canRequestMic,
+                        onClick = onVoiceClick,
+                        modifier = Modifier.align(Alignment.CenterVertically),
+                        targetSize = if (driveRestricted) AOSSizing.driveMic else AOSSizing.driveTarget,
+                    )
+                }
+                if (!voiceState.usable) {
+                    val reason = when {
+                        canRequestMic -> R.string.home_mic_permission
+                        voiceState.needsPermission -> R.string.voice_err_permission
+                        else -> voiceState.blockedReasonRes ?: R.string.voice_err_no_service
+                    }
+                    Text(
+                        text = stringResource(reason),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                    )
+                } else if (voiceState.phase != VoicePhase.IDLE || voiceState.suspendedByFocus || voiceState.noticeRes != null) {
+                    VoiceStatusLine(voiceState)
+                }
+            }
+            FlowRow(
+                modifier = Modifier.fillMaxWidth().padding(top = AOSSpacing.sm),
+                horizontalArrangement = Arrangement.spacedBy(AOSSpacing.md, Alignment.CenterHorizontally),
+                verticalArrangement = Arrangement.spacedBy(AOSSpacing.md),
+            ) {
+                if (!driveRestricted) {
+                    StatusPill(
+                        label = stringResource(R.string.status_drive_mode),
+                        value = stringResource(
+                            if (driveStateKnown) R.string.status_drive_mode_parked
+                            else R.string.status_drive_mode_unknown,
+                        ),
+                        tone = if (driveStateKnown) AOSStatusTone.SUCCESS else AOSStatusTone.WARNING,
+                    )
+                }
+                StatusPill(
+                    label = stringResource(R.string.label_network),
+                    value = AOSLabels.networkLabel(info.networkTransport),
+                    tone = networkStatusTone(info.networkTransport),
+                )
+                val level = info.battery.levelPercent
+                val (battery, batteryTone) = when {
+                    level != null && info.battery.charging == true ->
+                        stringResource(R.string.home_charging, level) to AOSStatusTone.SUCCESS
+                    level != null ->
+                        "$level%" to if (level <= 20) AOSStatusTone.WARNING else AOSStatusTone.INFO
+                    snapshot?.batteryStatus == DegradeStatus.PermissionDenied ->
+                        stringResource(R.string.home_power_denied) to AOSStatusTone.WARNING
+                    else ->
+                        stringResource(R.string.value_unavailable) to AOSStatusTone.NEUTRAL
+                }
+                StatusPill(
+                    label = stringResource(R.string.label_battery_level),
+                    value = battery,
+                    tone = batteryTone,
+                )
             }
         }
     }
 }
 
-/** 右快捷方格：大触控瓷砖，标题 + 徽章 + 箭头。 */
+private fun networkStatusTone(transport: NetworkTransport): AOSStatusTone = when (transport) {
+    NetworkTransport.WIFI,
+    NetworkTransport.CELLULAR,
+    NetworkTransport.ETHERNET,
+    -> AOSStatusTone.SUCCESS
+    NetworkTransport.OTHER -> AOSStatusTone.INFO
+    NetworkTransport.NONE,
+    NetworkTransport.UNAVAILABLE,
+    -> AOSStatusTone.WARNING
+}
+
 @Composable
-private fun HomeTile(
-    title: String,
-    badgeText: String,
-    enabled: Boolean,
+private fun OpenChatButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Column(
+    val colors = MaterialTheme.colorScheme
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.97f else 1f,
+        animationSpec = tween(100),
+        label = "openChatPress",
+    )
+    Row(
         modifier = modifier
+            .scale(scale)
+            .widthIn(min = 340.dp, max = 440.dp)
             .heightIn(min = AOSSizing.driveTarget)
-            .clip(RoundedCornerShape(AOSSizing.cardCorner))
-            .background(MaterialTheme.colorScheme.surface)
-            .clickable(enabled = enabled, onClick = onClick)
-            .padding(AOSSpacing.lg),
-        verticalArrangement = Arrangement.spacedBy(AOSSpacing.sm, Alignment.CenterVertically),
+            .clip(CircleShape)
+            .background(colors.surface)
+            .border(AOSSizing.borderWidth, colors.outline, CircleShape)
+            .clickable(
+                role = Role.Button,
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick,
+            )
+            .padding(start = 16.dp, end = 24.dp, top = 12.dp, bottom = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(AOSSpacing.md),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            title, style = MaterialTheme.typography.titleLarge,
-            color = if (enabled) MaterialTheme.colorScheme.onSurface else AOSTheme.textTertiary,
-            maxLines = 1,
-        )
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(AOSSpacing.sm),
+        Box(
+            modifier = Modifier
+                .size(56.dp)
+                .clip(CircleShape)
+                .background(colors.primaryContainer),
+            contentAlignment = Alignment.Center,
         ) {
-            AOSStatusBadge(badgeText, if (enabled) AOSStatusTone.SUCCESS else AOSStatusTone.NEUTRAL)
-            Spacer(Modifier.weight(1f))
-            Text(
-                "›", style = MaterialTheme.typography.headlineSmall,
-                color = if (enabled) MaterialTheme.colorScheme.primary else AOSTheme.textTertiary.copy(alpha = 0.4f),
+            Icon(
+                painter = painterResource(R.drawable.ic_nav_chat),
+                contentDescription = null,
+                modifier = Modifier.size(AOSSizing.iconSize),
+                tint = colors.primary,
             )
         }
+        Text(
+            text = stringResource(R.string.home_open_chat),
+            modifier = Modifier.weight(1f),
+            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+            color = colors.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        BrowserIcons.Forward(
+            tint = colors.primary,
+            size = AOSSizing.chevronSize,
+        )
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun batteryLevelLabel(levelPercent: Int?, unavailableStatus: DegradeStatus?): String = when {
-    levelPercent != null -> "$levelPercent%"
-    unavailableStatus == DegradeStatus.PermissionDenied ->
-        stringResource(R.string.battery_level_permission_denied)
-    else -> stringResource(R.string.value_unavailable)
+private fun StatusPill(
+    label: String,
+    value: String,
+    tone: AOSStatusTone,
+) {
+    val colors = MaterialTheme.colorScheme
+    Row(
+        modifier = Modifier
+            .clip(CircleShape)
+            .background(colors.surface)
+            .border(AOSSizing.hairline, colors.outlineVariant, CircleShape)
+            .semantics(mergeDescendants = true) {}
+            .padding(horizontal = 18.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(AOSSpacing.sm),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        AOSStatusDot(tone)
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(AOSSpacing.sm),
+            verticalArrangement = Arrangement.spacedBy(AOSSpacing.xxs),
+        ) {
+            Text(
+                text = label,
+                modifier = Modifier.align(Alignment.CenterVertically),
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.onSurfaceVariant,
+            )
+            Text(
+                text = value,
+                modifier = Modifier.align(Alignment.CenterVertically),
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                color = colors.onSurface,
+            )
+        }
+    }
 }

@@ -1,73 +1,92 @@
 package com.aos.agent.ui.settings
 
-import androidx.compose.runtime.LaunchedEffect
+import androidx.annotation.StringRes
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.Checkbox
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.annotation.StringRes
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import com.aos.agent.R
 import com.aos.agent.core.tools.mcp.McpServerConfig
 import com.aos.agent.core.update.InstallGate
 import com.aos.agent.core.update.UpdateFailure
 import com.aos.agent.core.update.UpdateOutcome
 import com.aos.agent.core.voice.WakeVariant
-import com.aos.agent.core.voice.WakeWordPhrases
 import com.aos.agent.data.store.VoiceSettings
 import com.aos.agent.system.voice.WakeModelState
-import com.aos.agent.ui.components.AOSAdaptivePanes
-import com.aos.agent.ui.components.AOSPageHeader
+import com.aos.agent.ui.browser.BrowserIcons
 import com.aos.agent.ui.components.AOSCard
-import com.aos.agent.ui.components.AOSDataRow
 import com.aos.agent.ui.components.AOSLanguageSwitch
-import com.aos.agent.ui.components.AOSRowDivider
-import com.aos.agent.ui.components.AOSSectionHeader
 import com.aos.agent.ui.components.AOSPrimaryButton
+import com.aos.agent.ui.components.AOSRowDivider
 import com.aos.agent.ui.components.AOSSecondaryButton
+import com.aos.agent.ui.components.AOSStatusBadge
+import com.aos.agent.ui.components.AOSStatusTone
+import com.aos.agent.ui.theme.AOSDataText
 import com.aos.agent.ui.theme.AOSSizing
 import com.aos.agent.ui.theme.AOSSpacing
 import com.aos.agent.ui.theme.AOSTheme
 
-/**
- * 设置页：模型服务与 MCP 工具来源。
- *
- * 只放"需要写入的配置"。系统感知（版本/网络/电池）属首页系统面板，
- * 只读诊断属工程师模式——三页职责不重叠，避免同一份信息三个地方各写一遍。
- */
+private enum class Section(@param:StringRes val label: Int) {
+    Model(R.string.settings_section_model),
+    Mcp(R.string.settings_section_mcp),
+    Voice(R.string.settings_section_voice),
+    General(R.string.settings_general),
+}
+
+/** 标签与滚动位置可以恢复，表单（尤其是 API Key）只由 Activity 内存中的草稿持有。 */
 @Composable
 fun SettingsScreen(
     currentLlm: Triple<String, String, String>?,
     mcpServers: List<McpServerConfig>,
-    onBackClick: () -> Unit,
     onSaveModel: (baseUrl: String, model: String, apiKey: String) -> Unit,
     onSaveMcp: (name: String, url: String) -> Unit,
     onDeleteMcp: (name: String) -> Unit,
     darkTheme: Boolean = false,
     voiceSettings: VoiceSettings = VoiceSettings(),
     wakeModelState: WakeModelState = WakeModelState.Missing,
+    currentLanguageLabel: String = stringResource(R.string.language_current),
+    targetLanguageLabel: String = stringResource(R.string.language_switch_to),
+    languageSwitchable: Boolean = false,
+    onLanguageToggle: () -> Unit = {},
+    onOpenEngineer: () -> Unit = {},
     onToggleTheme: () -> Unit = {},
     onToggleTts: (Boolean) -> Unit = {},
     onToggleContinuous: (Boolean) -> Unit = {},
@@ -89,393 +108,326 @@ fun SettingsScreen(
     speechOutputAvailable: Boolean = true,
     draft: SettingsDraft = remember { SettingsDraft() },
 ) {
-    with(draft) {
-        val savedLabel = stringResource(R.string.settings_saved)
-        // 异步配置仅初始化尚未编辑的草稿；切走再回来不能覆盖用户输入。
-        LaunchedEffect(currentLlm) {
-            if (!modelDraftLoaded && currentLlm != null) {
-                if (!modelDraftEdited) {
-                    baseUrl = currentLlm.first
-                    model = currentLlm.second
-                    apiKey = currentLlm.third
+    var selected by rememberSaveable { mutableStateOf(Section.Model) }
+    val scrollPositions = rememberSaveableStateHolder()
+    val colors = MaterialTheme.colorScheme
+    Column(
+        modifier = Modifier.fillMaxSize().background(colors.background),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(colors.surface)
+                .horizontalScroll(rememberScrollState())
+                .selectableGroup()
+                .padding(horizontal = AOSSpacing.lg, vertical = AOSSpacing.sm),
+            horizontalArrangement = Arrangement.spacedBy(AOSSpacing.sm, Alignment.CenterHorizontally),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Section.entries.forEach { section ->
+                val active = section == selected
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(if (active) colors.primaryContainer else Color.Transparent)
+                        .then(
+                            if (active) {
+                                Modifier.border(AOSSizing.hairline, colors.primary.copy(alpha = 0.25f), CircleShape)
+                            } else {
+                                Modifier
+                            },
+                        )
+                        .selectable(selected = active, role = Role.Tab) { selected = section }
+                        .testTag("settings_${section.name.lowercase()}")
+                        .heightIn(min = AOSSizing.touchTarget)
+                        .padding(horizontal = AOSSpacing.lg, vertical = AOSSpacing.sm),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = stringResource(section.label),
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                        ),
+                        color = if (active) colors.primary else colors.onSurfaceVariant,
+                        maxLines = 1,
+                    )
                 }
-                modelDraftLoaded = true
             }
         }
-        LaunchedEffect(voiceSettings.agentName) {
-            if (!agentNameEdited) agentNameDraft = voiceSettings.agentName
-        }
-
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(MaterialTheme.colorScheme.background)
-                .padding(AOSSizing.safeZone),
-        ) {
-            AOSPageHeader(
-                title = stringResource(R.string.settings_title),
-                subtitle = stringResource(R.string.settings_subtitle),
-                onBackClick = onBackClick,
-            )
-
-            Spacer(modifier = Modifier.height(AOSSpacing.lg))
-
-            SettingsBand(
-                asr = stringResource(if (speechInputAvailable) R.string.badge_ready else R.string.value_unavailable),
-                tts = stringResource(if (speechOutputAvailable) R.string.badge_ready else R.string.value_unavailable),
-                version = appVersionLabel,
-            )
-
-            Spacer(modifier = Modifier.height(AOSSpacing.lg))
-
-            AOSAdaptivePanes(
-                modifier = Modifier.fillMaxWidth().weight(1f),
-                first = {
-                AOSSectionHeader(title = stringResource(R.string.settings_section_appearance))
-                AOSCard(modifier = Modifier.fillMaxWidth()) {
-                    Text(
-                        text = stringResource(R.string.theme_label),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = AOSTheme.textTertiary,
-                    )
-                    Spacer(modifier = Modifier.height(AOSSpacing.sm))
-                    // 复用语言开关形态：当前主题 | 目标主题，点击切换（design.md §6.2）
-                    AOSLanguageSwitch(
-                        currentLabel = stringResource(if (darkTheme) R.string.theme_dark else R.string.theme_light),
-                        targetLabel = stringResource(if (darkTheme) R.string.theme_light else R.string.theme_dark),
-                        description = stringResource(R.string.theme_switch_description),
-                        onToggle = onToggleTheme,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-
-                AOSSectionHeader(title = stringResource(R.string.settings_section_model))
-                AOSCard(modifier = Modifier.fillMaxWidth()) {
-                    Field(
-                        label = stringResource(R.string.chat_config_baseurl),
-                        value = baseUrl,
-                        onValueChange = { baseUrl = it; modelDraftEdited = true },
-                    )
-                    Field(
-                        label = stringResource(R.string.chat_config_model),
-                        value = model,
-                        onValueChange = { model = it; modelDraftEdited = true },
-                    )
-                    Field(
-                        label = stringResource(R.string.chat_config_key),
-                        value = apiKey,
-                        onValueChange = { apiKey = it; modelDraftEdited = true },
-                        visual = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
-                        keyboardType = KeyboardType.Password,
-                    )
-                    Text(
-                        text = stringResource(R.string.settings_key_hint),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = AOSTheme.textTertiary,
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(AOSSpacing.sm)) {
-                        AOSPrimaryButton(
-                            text = stringResource(R.string.settings_save_model),
-                            onClick = {
-                                onSaveModel(baseUrl, model, apiKey)
-                                hint = savedLabel
-                            },
-                            enabled = baseUrl.isNotBlank() && model.isNotBlank(),
-                        )
-                        AOSSecondaryButton(
-                            text = if (showKey) {
-                                stringResource(R.string.settings_hide_key)
-                            } else {
-                                stringResource(R.string.settings_show_key)
-                            },
-                            onClick = { showKey = !showKey },
-                        )
-                    }
-                }
-
-                AOSSectionHeader(title = stringResource(R.string.settings_section_mcp))
-                AOSCard(modifier = Modifier.fillMaxWidth()) {
-                    if (mcpServers.isEmpty()) {
-                        Text(
-                            text = stringResource(R.string.settings_mcp_empty),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = AOSTheme.textTertiary,
-                        )
-                    }
-                    mcpServers.forEach { server ->
-                        AOSDataRow(
-                            label = server.id,
-                            value = server.url + " · " + server.permission.name.lowercase(),
-                        )
-                        Spacer(modifier = Modifier.height(AOSSpacing.xs))
-                    }
-                    Field(
-                        label = stringResource(R.string.chat_mcp_name),
-                        value = mcpName,
-                        onValueChange = { mcpName = it },
-                    )
-                    Field(
-                        label = stringResource(R.string.chat_mcp_url),
-                        value = mcpUrl,
-                        onValueChange = { mcpUrl = it },
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(AOSSpacing.sm)) {
-                        AOSPrimaryButton(
-                            text = stringResource(R.string.settings_mcp_save),
-                            onClick = {
-                                onSaveMcp(mcpName, mcpUrl)
-                                hint = savedLabel
-                            },
-                            enabled = mcpName.isNotBlank() && mcpUrl.isNotBlank(),
-                        )
-                        AOSSecondaryButton(
-                            text = stringResource(R.string.settings_mcp_delete),
-                            onClick = {
-                                onDeleteMcp(mcpName)
-                                hint = savedLabel
-                            },
-                            enabled = mcpServers.any { it.id == mcpName },
-                        )
-                    }
-                }
-
-                hint?.let {
-                    Text(
-                        text = it,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = AOSTheme.statusSuccess,
-                    )
-                }
-
-                },
-                second = {
-                AOSSectionHeader(title = stringResource(R.string.settings_section_voice))
-                AOSCard(modifier = Modifier.fillMaxWidth()) {
-                    VoiceSwitchRow(
-                        label = stringResource(R.string.settings_voice_tts),
-                        checked = voiceSettings.ttsEnabled && speechOutputAvailable,
-                        enabled = speechOutputAvailable,
-                        onCheckedChange = onToggleTts,
-                    )
-                    AOSRowDivider()
-                    VoiceSwitchRow(
-                        label = stringResource(R.string.settings_voice_continuous),
-                        checked = voiceSettings.continuous && speechInputAvailable,
-                        enabled = speechInputAvailable,
-                        onCheckedChange = onToggleContinuous,
-                    )
-                    AOSRowDivider()
-                    VoiceSwitchRow(
-                        label = stringResource(R.string.settings_voice_barge_in),
-                        checked = voiceSettings.bargeInEnabled && speechInputAvailable && speechOutputAvailable,
-                        enabled = speechInputAvailable && speechOutputAvailable,
-                        onCheckedChange = onToggleBargeIn,
-                    )
-                    // 打断能力的硬件前提写在开关正下方，不留到用户自己踩坑
-                    Text(
-                        text = stringResource(R.string.settings_voice_barge_in_hint),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = AOSTheme.textTertiary,
-                    )
-                    AOSRowDivider()
-                    // Agent 名字 → 唤醒词。名字与说法两行都直接摊开，不折叠进二级页
-                    Field(
-                        label = stringResource(R.string.settings_agent_name),
-                        value = agentNameDraft,
-                        onValueChange = { agentNameDraft = it; agentNameEdited = true },
-                        keyboardType = KeyboardType.Text,
-                    )
-                    AOSPrimaryButton(
-                        text = stringResource(R.string.settings_agent_name_save),
-                        onClick = {
-                            onSaveAgentName(agentNameDraft)
-                            hint = savedLabel
-                        },
-                        enabled = agentNameDraft.isNotBlank() && agentNameDraft.trim() != voiceSettings.agentName,
-                    )
-                    Spacer(modifier = Modifier.height(AOSSpacing.xs))
-                    Text(
-                        text = stringResource(R.string.settings_agent_name_hint),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = AOSTheme.textTertiary,
-                    )
-                    AOSRowDivider()
-                    Text(
-                        text = stringResource(R.string.settings_wake_variants),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = AOSTheme.textTertiary,
-                    )
-                    WakeVariant.entries.forEach { variant ->
-                        WakeVariantRow(
-                            label = when (variant) {
-                                WakeVariant.HELLO -> stringResource(
-                                    R.string.settings_wake_variant_hello,
-                                    voiceSettings.agentName,
+        AOSRowDivider()
+        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+            scrollPositions.SaveableStateProvider(selected.name) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = AOSSpacing.lg, vertical = AOSSpacing.lg),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    AOSCard(
+                        modifier = Modifier
+                            .widthIn(max = AOSSizing.contentMaxWidth)
+                            .fillMaxWidth(),
+                    ) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(AOSSpacing.md),
+                        ) {
+                            when (selected) {
+                                Section.Model -> ModelForm(draft, currentLlm, onSaveModel)
+                                Section.Mcp -> McpForm(draft, mcpServers, onSaveMcp, onDeleteMcp)
+                                Section.Voice -> VoicePreferences(
+                                    draft, voiceSettings, wakeModelState, speechInputAvailable, speechOutputAvailable,
+                                    onToggleTts, onToggleContinuous, onToggleBargeIn, onToggleWake,
+                                    onSaveAgentName, onToggleWakeVariant, onDownloadWakeModel,
                                 )
-
-                                WakeVariant.HI -> stringResource(
-                                    R.string.settings_wake_variant_hi,
-                                    voiceSettings.agentName,
-                                )
-
-                                WakeVariant.BARE -> stringResource(
-                                    R.string.settings_wake_variant_bare,
-                                    voiceSettings.agentName,
-                                )
-                            },
-                            checked = variant in voiceSettings.wakeVariants,
-                            onCheckedChange = { onToggleWakeVariant(variant, it) },
-                        )
-                    }
-                    // 裸名会把日常提到名字都当成叫它，勾选时把代价写在眼前
-                    if (WakeVariant.BARE in voiceSettings.wakeVariants) {
-                        Text(
-                            text = stringResource(R.string.settings_wake_variant_bare_risk),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = AOSTheme.statusWarning,
-                        )
-                    }
-                    AOSRowDivider()
-                    val wakeReady = wakeModelState is WakeModelState.Ready && speechInputAvailable
-                    val wakePhrases = WakeWordPhrases.build(voiceSettings.agentName, voiceSettings.wakeVariants)
-                    VoiceSwitchRow(
-                        label = stringResource(R.string.settings_voice_wake, WakeWordPhrases.displayOf(wakePhrases)),
-                        checked = voiceSettings.wakeWordEnabled && wakeReady,
-                        enabled = wakeReady,
-                        onCheckedChange = onToggleWake,
-                    )
-                    // 开关不可用时先说缺什么，再给补上的入口，而不是只留一个灰开关
-                    if (!wakeReady) {
-                        Text(
-                            text = stringResource(
-                                if (!speechInputAvailable) {
-                                    R.string.voice_err_no_service
-                                } else if (wakeModelState is WakeModelState.Failed) {
-                                    wakeModelState.reasonRes
-                                } else {
-                                    R.string.wake_needs_model
-                                },
-                            ),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = AOSTheme.textTertiary,
-                        )
-                    }
-                    when (val model = wakeModelState) {
-                        is WakeModelState.Downloading -> Text(
-                            text = if (model.percent >= 0) {
-                                stringResource(R.string.wake_model_downloading, model.percent)
-                            } else {
-                                stringResource(R.string.wake_model_downloading_unknown)
-                            },
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-
-                        WakeModelState.Missing, is WakeModelState.Failed -> AOSSecondaryButton(
-                            text = stringResource(
-                                if (model is WakeModelState.Failed) R.string.wake_model_retry
-                                else R.string.wake_model_download,
-                            ),
-                            onClick = onDownloadWakeModel,
-                        )
-
-                        WakeModelState.Ready -> Text(
-                            text = stringResource(R.string.wake_model_ready),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = AOSTheme.statusSuccess,
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(AOSSpacing.sm))
-                    Text(
-                        text = stringResource(R.string.settings_voice_wake_hint),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Spacer(modifier = Modifier.height(AOSSpacing.sm))
-                    Text(
-                        text = stringResource(R.string.settings_voice_privacy),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-
-                AOSSectionHeader(title = stringResource(R.string.settings_section_update))
-                AOSCard(modifier = Modifier.fillMaxWidth()) {
-                    AOSDataRow(
-                        label = stringResource(R.string.update_current_version),
-                        value = appVersionLabel,
-                    )
-                    AOSRowDivider()
-                    Spacer(modifier = Modifier.height(AOSSpacing.sm))
-                    AOSPrimaryButton(
-                        text = stringResource(
-                            if (updateChecking) R.string.update_checking else R.string.update_check,
-                        ),
-                        onClick = onCheckUpdate,
-                        enabled = !updateChecking,
-                    )
-                    when (val outcome = updateOutcome) {
-                        null -> Unit
-
-                        is UpdateOutcome.UpToDate -> UpdateResultLine(
-                            text = stringResource(R.string.update_up_to_date),
-                            color = AOSTheme.statusSuccess,
-                        )
-
-                        is UpdateOutcome.Available -> {
-                            UpdateResultLine(
-                                text = stringResource(R.string.update_available, outcome.manifest.versionName),
-                                color = MaterialTheme.colorScheme.primary,
-                            )
-                            UpdateResultLine(
-                                text = stringResource(R.string.update_download_hint, outcome.manifest.apkUrl),
-                                color = AOSTheme.textTertiary,
-                            )
-                            Spacer(modifier = Modifier.height(AOSSpacing.sm))
-                            val percent = downloadPercent
-                            when {
-                                percent != null -> UpdateResultLine(
-                                    text = stringResource(R.string.update_downloading, percent),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-
-                                installGate == InstallGate.READY -> AOSPrimaryButton(
-                                    text = stringResource(R.string.update_install),
-                                    onClick = onDownloadAndInstall,
-                                )
-
-                                // 装不了的时候给的是"为什么 + 下一步"，不是一个灰按钮
-                                installGate == InstallGate.PERMISSION_NEEDED -> {
-                                    UpdateResultLine(
-                                        text = stringResource(R.string.update_gate_permission),
-                                        color = AOSTheme.statusWarning,
+                                Section.General -> {
+                                    Preference(
+                                        label = stringResource(R.string.theme_label),
+                                        current = stringResource(if (darkTheme) R.string.theme_dark else R.string.theme_light),
+                                        target = stringResource(if (darkTheme) R.string.theme_light else R.string.theme_dark),
+                                        description = stringResource(R.string.theme_switch_description),
+                                        tag = "settings_theme",
+                                        onToggle = onToggleTheme,
                                     )
-                                    AOSSecondaryButton(
-                                        text = stringResource(R.string.update_gate_open_settings),
-                                        onClick = onOpenInstallPermissionSettings,
+                                    Preference(
+                                        label = stringResource(R.string.language_label),
+                                        current = currentLanguageLabel,
+                                        target = targetLanguageLabel,
+                                        description = stringResource(R.string.language_switch_description),
+                                        tag = "settings_language",
+                                        enabled = languageSwitchable,
+                                        onToggle = onLanguageToggle,
                                     )
+                                    AOSRowDivider()
+                                    AppUpdates(
+                                        appVersionLabel, updateChecking, updateOutcome, installGate, downloadPercent,
+                                        installMessageRes, onCheckUpdate, onDownloadAndInstall, onOpenInstallPermissionSettings,
+                                    )
+                                    AOSRowDivider()
+                                    EngineerEntryRow(onClick = onOpenEngineer)
                                 }
-
-                                else -> UpdateResultLine(
-                                    text = stringResource(R.string.update_gate_no_installer),
-                                    color = AOSTheme.statusWarning,
-                                )
                             }
                         }
-
-                        is UpdateOutcome.Failed -> UpdateResultLine(
-                            text = stringResource(updateFailureRes(outcome.failure)),
-                            color = AOSTheme.statusError,
-                        )
-                    }
-                    installMessageRes?.let {
-                        UpdateResultLine(
-                            text = stringResource(it),
-                            color = AOSTheme.statusError,
-                        )
                     }
                 }
-                },
+            }
+        }
+    }
+}
+
+@Composable
+private fun EngineerEntryRow(onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(AOSSizing.controlCorner)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = AOSSizing.touchTarget)
+            .clip(shape)
+            .background(colors.surfaceContainerHigh)
+            .border(AOSSizing.hairline, colors.outlineVariant, shape)
+            .clickable(role = Role.Button, onClick = onClick)
+            .testTag("settings_engineer")
+            .padding(horizontal = AOSSpacing.md, vertical = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(AOSSpacing.md),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(44.dp)
+                .clip(CircleShape)
+                .background(colors.primaryContainer),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                painter = painterResource(R.drawable.ic_nav_engineer),
+                contentDescription = null,
+                modifier = Modifier.size(24.dp),
+                tint = colors.primary,
+            )
+        }
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(AOSSpacing.xxs),
+        ) {
+            Text(
+                text = stringResource(R.string.action_engineer_mode),
+                style = MaterialTheme.typography.titleMedium,
+                color = colors.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = stringResource(R.string.engineer_subtitle),
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        BrowserIcons.Forward(tint = colors.onSurfaceVariant, size = 20.dp)
+    }
+}
+
+@Composable
+private fun Preference(
+    label: String,
+    current: String,
+    target: String,
+    description: String,
+    tag: String,
+    enabled: Boolean = true,
+    onToggle: () -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(AOSSpacing.md),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = label,
+            modifier = Modifier.weight(1f),
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        AOSLanguageSwitch(
+            currentLabel = current,
+            targetLabel = target,
+            description = description,
+            onToggle = onToggle,
+            modifier = Modifier.weight(2f).testTag(tag),
+            enabled = enabled,
+            disabledLabel = stringResource(R.string.language_follow_system),
+            disabledReason = stringResource(R.string.language_follow_system_reason),
+        )
+    }
+}
+
+@Composable
+private fun AppUpdates(
+    appVersionLabel: String,
+    updateChecking: Boolean,
+    updateOutcome: UpdateOutcome?,
+    installGate: InstallGate,
+    downloadPercent: Int?,
+    @StringRes installMessageRes: Int?,
+    onCheckUpdate: () -> Unit,
+    onDownloadAndInstall: () -> Unit,
+    onOpenInstallPermissionSettings: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val versionValue = appVersionLabel.ifBlank { stringResource(R.string.value_unavailable) }
+    val checkButtonLabel = stringResource(if (updateChecking) R.string.update_checking else R.string.update_check)
+    val checkEnabled = !updateChecking && downloadPercent == null
+
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(AOSSpacing.sm),
+    ) {
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+            if (maxWidth >= 520.dp) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(AOSSpacing.md),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(AOSSpacing.xxs),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.update_current_version),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.onSurfaceVariant,
+                        )
+                        Text(
+                            text = versionValue,
+                            style = AOSDataText.standard,
+                            color = colors.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    AOSSecondaryButton(
+                        text = checkButtonLabel,
+                        onClick = onCheckUpdate,
+                        enabled = checkEnabled,
+                    )
+                }
+            } else {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(AOSSpacing.sm),
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(AOSSpacing.xxs)) {
+                        Text(
+                            text = stringResource(R.string.update_current_version),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.onSurfaceVariant,
+                        )
+                        Text(
+                            text = versionValue,
+                            style = AOSDataText.standard,
+                            color = colors.onSurface,
+                        )
+                    }
+                    AOSSecondaryButton(
+                        text = checkButtonLabel,
+                        onClick = onCheckUpdate,
+                        enabled = checkEnabled,
+                    )
+                }
+            }
+        }
+
+        when (val outcome = updateOutcome) {
+            null -> Unit
+            is UpdateOutcome.UpToDate -> AOSStatusBadge(
+                text = stringResource(R.string.update_up_to_date),
+                tone = AOSStatusTone.SUCCESS,
+            )
+            is UpdateOutcome.Failed -> Note(stringResource(updateFailureRes(outcome.failure)), AOSTheme.statusError)
+            is UpdateOutcome.Available -> {
+                val panelShape = RoundedCornerShape(AOSSizing.controlCorner)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(panelShape)
+                        .background(colors.surfaceContainer)
+                        .border(AOSSizing.hairline, colors.outlineVariant, panelShape)
+                        .padding(AOSSpacing.md),
+                    verticalArrangement = Arrangement.spacedBy(AOSSpacing.sm),
+                ) {
+                    AOSStatusBadge(
+                        text = stringResource(R.string.update_available, outcome.manifest.versionName),
+                        tone = AOSStatusTone.INFO,
+                    )
+                    Note(stringResource(R.string.update_download_hint, outcome.manifest.apkUrl))
+                    when {
+                        downloadPercent != null -> Note(
+                            stringResource(R.string.update_downloading, downloadPercent),
+                            colors.primary,
+                        )
+                        installGate == InstallGate.READY ->
+                            AOSPrimaryButton(stringResource(R.string.update_install), onDownloadAndInstall)
+                        installGate == InstallGate.PERMISSION_NEEDED -> {
+                            Note(stringResource(R.string.update_gate_permission), AOSTheme.statusWarning)
+                            AOSSecondaryButton(
+                                stringResource(R.string.update_gate_open_settings),
+                                onOpenInstallPermissionSettings,
+                            )
+                        }
+                        else -> Note(stringResource(R.string.update_gate_no_installer), AOSTheme.statusWarning)
+                    }
+                }
+            }
+        }
+        installMessageRes?.let {
+            Note(
+                text = stringResource(it),
+                color = if (it == R.string.update_result_installed) AOSTheme.statusSuccess else AOSTheme.statusError,
             )
         }
     }
@@ -488,122 +440,7 @@ private fun updateFailureRes(failure: UpdateFailure): Int = when (failure) {
     UpdateFailure.UNTRUSTED_SOURCE -> R.string.update_err_untrusted
 }
 
-/** 设置页顶总览带：ASR / TTS / 版本三格，替代原来的能力卡。 */
 @Composable
-private fun SettingsBand(asr: String, tts: String, version: String) {
-    Row(
-        Modifier.fillMaxWidth()
-            .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(AOSSizing.cardCorner))
-            .padding(horizontal = AOSSpacing.xl, vertical = AOSSpacing.lg),
-        horizontalArrangement = Arrangement.spacedBy(AOSSpacing.xl),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        BandCell(stringResource(R.string.settings_capability_asr), asr, Modifier.weight(1f))
-        BandCell(stringResource(R.string.settings_capability_tts), tts, Modifier.weight(1f))
-        BandCell(stringResource(R.string.home_version), version.ifBlank { stringResource(R.string.value_unavailable) }, Modifier.weight(1f))
-    }
-}
-
-@Composable
-private fun BandCell(overline: String, value: String, modifier: Modifier = Modifier) {
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(AOSSpacing.xs)) {
-        Text(
-            overline.uppercase(), style = MaterialTheme.typography.labelMedium,
-            color = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.72f),
-            maxLines = 1,
-        )
-        Text(
-            value, style = com.aos.agent.ui.theme.AOSDataText.standard,
-            color = androidx.compose.ui.graphics.Color.White,
-            maxLines = 1,
-        )
-    }
-}
-
-/** 更新结果行：结论、下载地址、失败原因都走这里，保证每次检查都有看得见的回音。 */
-@Composable
-private fun UpdateResultLine(text: String, color: androidx.compose.ui.graphics.Color) {
-    Text(
-        text = text,
-        style = MaterialTheme.typography.labelSmall,
-        color = color,
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = AOSSpacing.xs),
-    )
-}
-
-/** 唤醒说法勾选行：整行可点，标签就是这句话本身（要念出口的，不随界面语言翻译）。 */
-@Composable
-private fun WakeVariantRow(
-    label: String,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = AOSSizing.touchTarget)
-            .clickable { onCheckedChange(!checked) }
-            .padding(vertical = AOSSpacing.xs),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(AOSSpacing.sm),
-    ) {
-        Checkbox(checked = checked, onCheckedChange = onCheckedChange)
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurface,
-        )
-    }
-}
-
-/** 语音开关行：整行可点，开关状态即结果，不额外做确认弹窗。禁用时由调用方在下方给原因。 */
-@Composable
-private fun VoiceSwitchRow(
-    label: String,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
-    enabled: Boolean = true,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = AOSSizing.touchTarget)
-            .clickable(enabled = enabled) { onCheckedChange(!checked) }
-            .padding(vertical = AOSSpacing.xs),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
-    ) {
-        Text(
-            text = label,
-            modifier = Modifier.weight(1f),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurface,
-        )
-        Switch(checked = checked, onCheckedChange = null, enabled = enabled)
-    }
-}
-
-@Composable
-private fun Field(
-    label: String,
-    value: String,
-    onValueChange: (String) -> Unit,
-    visual: VisualTransformation = VisualTransformation.None,
-    keyboardType: KeyboardType = KeyboardType.Uri,
-) {
-    OutlinedTextField(
-        value = value,
-        onValueChange = onValueChange,
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = AOSSizing.fieldHeight)
-            .padding(bottom = AOSSpacing.md),
-        label = { Text(text = label, style = MaterialTheme.typography.labelSmall) },
-        singleLine = true,
-        shape = RoundedCornerShape(AOSSizing.cardCorner),
-        visualTransformation = visual,
-        keyboardOptions = KeyboardOptions(keyboardType = keyboardType, imeAction = ImeAction.Next),
-    )
+internal fun Note(text: String, color: Color = MaterialTheme.colorScheme.onSurfaceVariant) {
+    Text(text, style = MaterialTheme.typography.bodySmall, color = color)
 }

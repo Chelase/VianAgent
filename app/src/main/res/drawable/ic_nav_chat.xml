@@ -1,7 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- v11 瓷信：方信封 + 瓷片菱形。 -->
-<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="28dp" android:height="28dp" android:viewportWidth="24" android:viewportHeight="24">
-    <path android:pathData="M4,6 L4,18 L20,18 L20,6 Z" android:fillColor="@android:color/transparent" android:strokeColor="#FFFFFFFF" android:strokeWidth="2" android:strokeLineJoin="round" />
-    <path android:pathData="M4.5,7 L12,13 L19.5,7" android:fillColor="@android:color/transparent" android:strokeColor="#FFFFFFFF" android:strokeWidth="2" android:strokeLineCap="round" android:strokeLineJoin="round" />
-    <path android:pathData="M12,15.2 m-1.1,0 a1.1,1.1 0,1 0,2.2,0 a1.1,1.1 0,1 0,-2.2,0" android:fillColor="#FFFFFFFF" />
+<!-- 现代线性图标：对话气泡。 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="28dp" android:height="28dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+    <path
+        android:pathData="M20.5,11.2 C20.5,15.8 16.7,19 12,19 C10.4,19 8.9,18.6 7.6,18 L3.5,20.2 L4.7,16.1 C3.9,14.8 3.5,13.1 3.5,11.2 C3.5,6.7 7.3,3.5 12,3.5 C16.7,3.5 20.5,6.7 20.5,11.2 Z"
+        android:fillColor="@android:color/transparent"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.9"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M8.5,10 L15.5,10 M8.5,13.5 L13,13.5"
+        android:fillColor="@android:color/transparent"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.9"
+        android:strokeLineCap="round" />
 </vector>

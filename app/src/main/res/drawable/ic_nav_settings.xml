@@ -1,7 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- v11 瓷钮：同心方圆 + 四向刻度。 -->
-<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="28dp" android:height="28dp" android:viewportWidth="24" android:viewportHeight="24">
-    <path android:pathData="M12,6.5 A5.5,5.5 0,1 0,12,17.5 A5.5,5.5 0,1 0,12,6.5" android:fillColor="@android:color/transparent" android:strokeColor="#FFFFFFFF" android:strokeWidth="2" />
-    <path android:pathData="M12,12 m-1.2,0 a1.2,1.2 0,1 0,2.4,0 a1.2,1.2 0,1 0,-2.4,0" android:fillColor="#FFFFFFFF" />
-    <path android:pathData="M12,2.5 L12,4.5 M21.5,12 L19.5,12 M12,21.5 L12,19.5 M2.5,12 L4.5,12" android:strokeColor="#FFFFFFFF" android:strokeWidth="2" android:strokeLineCap="round" />
+<!-- 现代线性图标：设置（滑块控制）。 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="28dp" android:height="28dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+    <path
+        android:pathData="M4,7 L9,7 M13,7 L20,7 M4,12 L15,12 M19,12 L20,12 M4,17 L7,17 M11,17 L20,17"
+        android:fillColor="@android:color/transparent"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.9"
+        android:strokeLineCap="round" />
+    <path
+        android:pathData="M11,5 A2,2 0,1 0,11,9 A2,2 0,1 0,11,5 M17,10 A2,2 0,1 0,17,14 A2,2 0,1 0,17,10 M9,15 A2,2 0,1 0,9,19 A2,2 0,1 0,9,15"
+        android:fillColor="@android:color/transparent"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.9" />
 </vector>

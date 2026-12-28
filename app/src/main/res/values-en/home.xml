@@ -1,0 +1,7 @@
+<resources>
+    <string name="home_greeting">Hi, I’m %1$s</string>
+    <string name="home_open_chat">Open chat</string>
+    <string name="home_mic_permission">Tap the microphone to allow voice input</string>
+    <string name="home_charging">%1$d%% · Charging</string>
+    <string name="home_power_denied">Battery access denied</string>
+</resources>

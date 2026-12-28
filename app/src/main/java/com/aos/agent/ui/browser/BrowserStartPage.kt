@@ -277,7 +277,7 @@ internal fun BrowserStartPage(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Text(
-                        text = stringResource(R.string.browser_quick_links_title).uppercase(),
+                        text = stringResource(R.string.browser_quick_links_title),
                         style = aosLegendStyle,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -363,7 +363,7 @@ internal fun BrowserStartPage(
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     Text(
-                        text = stringResource(R.string.browser_recent_title).uppercase(),
+                        text = stringResource(R.string.browser_recent_title),
                         style = aosLegendStyle,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

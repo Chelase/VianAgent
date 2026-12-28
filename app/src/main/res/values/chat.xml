@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="chat_compose_hint">说点什么，或输入问题</string>
+    <string name="chat_set_up_model">前往设置，配置模型后即可发送</string>
+    <string name="chat_tool_done">已完成</string>
+    <string name="chat_tool_rejected">已拒绝</string>
+    <string name="chat_tool_timeout">已超时</string>
+    <string name="chat_tool_unavailable">不可用</string>
+    <string name="chat_tool_failed">调用失败</string>
+    <string name="chat_tool_args_label">参数</string>
+    <string name="chat_tool_result_label">结果</string>
+    <string name="chat_new_session">新会话</string>
+    <string name="drive_voice_tap_mic">轻触麦克风开始说话</string>
+</resources>

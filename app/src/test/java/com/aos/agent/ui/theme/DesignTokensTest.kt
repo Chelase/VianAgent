@@ -5,9 +5,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/**
- * v11「Kiln Porcelain」token 守护。改色值先改 Color.kt，再同步这里。
- */
+/** 双主题、车机尺寸与字体约束。 */
 class DesignTokensTest {
 
     @Test
@@ -72,12 +70,12 @@ class DesignTokensTest {
     }
 
     @Test
-    fun cardCorner_matchesSpec() {
-        // v11：16dp 瓷边圆角；控件 10dp；瓷轨 20dp；轨项 14dp
-        assertEquals(16f, AOSSizing.cardCorner.value, 0.001f)
-        assertEquals(10f, AOSSizing.controlCorner.value, 0.001f)
-        assertEquals(20f, AOSSizing.mastCorner.value, 0.001f)
-        assertEquals(14f, AOSSizing.mastItemCorner.value, 0.001f)
+    fun panelAndRail_fitCompactLayout() {
+        assertEquals(24f, AOSSizing.cardCorner.value, 0.001f)
+        assertEquals(16f, AOSSizing.controlCorner.value, 0.001f)
+        assertTrue(AOSSizing.railItemHeight >= AOSSizing.driveTarget)
+        assertTrue(AOSSizing.railCompactWidth >= AOSSizing.railIndicatorWidth)
+        assertTrue(AOSSizing.railIndicatorHeight >= AOSSizing.iconSize)
     }
 
     @Test
@@ -101,8 +99,8 @@ class DesignTokensTest {
 
     @Test
     fun legendStyle_matchesSignatureTypeScale() {
-        assertEquals(15f, aosLegendStyle.fontSize.value, 0.001f)
+        assertEquals(17f, aosLegendStyle.fontSize.value, 0.001f)
         assertTrue(aosLegendStyle.letterSpacing.type == androidx.compose.ui.unit.TextUnitType.Em)
-        assertEquals(0.14f, aosLegendStyle.letterSpacing.value, 0.001f)
+        assertEquals(0.01f, aosLegendStyle.letterSpacing.value, 0.001f)
     }
 }

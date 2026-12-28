@@ -215,7 +215,8 @@ private fun AOSAgentApp(
     driveRestriction: StateFlow<DriveRestriction>,
     driveDiagnostics: StateFlow<DriveUxDiagnostics>,
     driveRestrictionPreview: Boolean,
-    wakeRequested: StateFlow<Boolean>,    onWakeHandled: () -> Unit,
+    wakeRequested: StateFlow<Boolean>,
+    onWakeHandled: () -> Unit,
     languageSwitchable: Boolean,
     onLanguageToggle: () -> Unit,
     darkTheme: Boolean,
@@ -258,6 +259,23 @@ private fun AOSAgentApp(
         val systemInfo = remember { systemInfoProvider.collect() }
         val context = LocalContext.current
         val runtime = remember { AgentRuntime(context) }
+        val permissionLauncher = rememberLauncherForActivityResult(
+            ActivityResultContracts.RequestPermission(),
+        ) { granted ->
+            voiceController.refreshAvailability()
+            if (granted && destination == Destination.Chat && !driveRestricted) {
+                voiceController.startFromWake()
+            }
+        }
+
+        fun toggleVoice() {
+            voiceController.refreshAvailability()
+            if (voiceController.state.value.needsPermission) {
+                if (!driveRestricted) permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+            } else {
+                voiceController.toggle()
+            }
+        }
 
         // 浏览器导航通道：Agent 请求开页，界面决定怎么呈现。
         // remember 保证对象稳定，闭包读到的 destination 始终是最新值。
@@ -306,8 +324,7 @@ private fun AOSAgentApp(
         // 不在这里取走 queuedUrl，否则浏览器页就拿不到它，页面不会打开。
         val queuedUrl by browserViewModel.queuedUrl.collectAsStateWithLifecycle()
         LaunchedEffect(queuedUrl, driveRestricted) {
-            val queued = queuedUrl ?: return@LaunchedEffect
-            if (driveRestricted) return@LaunchedEffect
+            if (queuedUrl == null || driveRestricted) return@LaunchedEffect
             returnDestination = Destination.Chat
             destination = Destination.Browser
         }
@@ -340,11 +357,12 @@ private fun AOSAgentApp(
                     destination = destination,
                     driveRestricted = driveRestricted,
                     onNavigate = { target ->
-                        if (target != Destination.Browser || destination != Destination.Chat) {
+                        if (target != destination) {
                             returnDestination = null
+                            destination = target
                         }
-                        destination = target
                     },
+                    browserReturn = returnDestination,
                     onCapture = onCapture,
                 ) {
                     // 宿主始终在组合中，rail 切页不会取消请求或留下已释放的语音回调。
@@ -358,6 +376,7 @@ private fun AOSAgentApp(
                         onPendingPromptConsumed = { pendingChatPrompt = null },
                         onBackClick = { destination = Destination.Home },
                         onOpenSettings = { destination = Destination.Settings },
+                        onVoiceToggle = ::toggleVoice,
                         onOpenLink = { url ->
                             // 栈式：记下来源页，返回时回聊天而不是首页
                             returnDestination = Destination.Chat
@@ -373,22 +392,20 @@ private fun AOSAgentApp(
                                     systemInfo = systemInfo,
                                     provider = systemInfoProvider,
                                     voiceState = voiceState,
-                                    appVersionLabel = remember { AppVersionReader.read(context).versionName },
-                                    currentLanguageLabel = stringResource(R.string.language_current),
-                                    targetLanguageLabel = stringResource(R.string.language_switch_to),
-                                    languageSwitchable = languageSwitchable,
+                                    agentName = voiceSettings.agentName,
                                     driveRestricted = driveRestricted,
                                     driveStateKnown = driveStateKnown,
-                                    onEngineerModeClick = { destination = Destination.Engineer },
                                     onChatClick = { destination = Destination.Chat },
-                                    onSettingsClick = { destination = Destination.Settings },
-                                    onLanguageToggle = onLanguageToggle,
+                                    onVoiceClick = {
+                                        destination = Destination.Chat
+                                        toggleVoice()
+                                    },
                                 )
                                 Destination.Engineer -> EngineerModeScreen(
                                     systemInfo = systemInfo,
                                     wakePhrases = WakeWordPhrases.build(voiceSettings.agentName, voiceSettings.wakeVariants),
                                     driveDiagnostics = driveDiagnostics,
-                                    onBackClick = { destination = Destination.Home },
+                                    onBackClick = { destination = Destination.Settings },
                                 )
                                 Destination.Browser -> BrowserScreen(
                                     viewModel = browserViewModel,
@@ -421,7 +438,9 @@ private fun AOSAgentApp(
                                     speechOutputAvailable = voiceController.speechOutputAvailable,
                                     darkTheme = darkTheme,
                                     onToggleTheme = onToggleTheme,
-                                    onBackClick = { destination = Destination.Home },
+                                    languageSwitchable = languageSwitchable,
+                                    onLanguageToggle = onLanguageToggle,
+                                    onOpenEngineer = { if (!driveRestricted) destination = Destination.Engineer },
                                 )
                                 Destination.Chat -> Unit
                             }
@@ -458,6 +477,7 @@ private fun ChatConsole(
     onPendingPromptConsumed: () -> Unit,
     onBackClick: () -> Unit,
     onOpenSettings: () -> Unit,
+    onVoiceToggle: () -> Unit,
     onOpenLink: (String) -> Unit,
 ) {
     val entries = remember { mutableStateListOf<ChatEntry>() }
@@ -470,14 +490,7 @@ private fun ChatConsole(
     val askChannel = remember { UiAskUserChannel() }
     val pendingQuestion by askChannel.pending.collectAsStateWithLifecycle()
     val voiceState by voice.state.collectAsStateWithLifecycle()
-    val noPermission = stringResource(R.string.voice_err_permission)
     val skillMissing = { name: String -> context.getString(R.string.voice_skill_missing, name) }
-    val permissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission(),
-    ) { granted ->
-        voice.refreshAvailability()
-        if (!granted) entries += ChatEntry.Note(noPermission)
-    }
 
     fun submit(query: String) {
         if (busy) return
@@ -538,10 +551,9 @@ private fun ChatConsole(
         submit(prompt)
     }
 
-    // 每次重组都重绑，避免回调里留住上一轮的 entries / busy
-    // （问句拦截在下面的 SideEffect 里，这里只保留命令通道）
-    SideEffect {
-        voice.onCommand = { command -> runCommand(command) }
+    // 停车时发出的授权请求可能恰好遇到驾驶状态变化，弹窗不能盖过语音遮罩。
+    LaunchedEffect(driveRestricted, pendingConfirm) {
+        if (driveRestricted && pendingConfirm != null) confirmer.respond(false)
     }
 
     // 驾驶态不弹窗：播报问题 + 选项，用户说"第 N 个"或选项关键词回答。
@@ -584,26 +596,26 @@ private fun ChatConsole(
                 status = status,
                 busy = busy,
                 voiceState = voiceState,
-                onBackClick = onBackClick,
+                onOpenSettings = onOpenSettings,
                 onSend = { query -> submit(query) },
                 onOpenLink = onOpenLink,
-                onVoiceToggle = {
-                    if (voiceState.needsPermission) {
-                        permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                    } else {
-                        voice.toggle()
+                onVoiceToggle = onVoiceToggle,
+                onClearSession = {
+                    if (!busy) {
+                        entries.clear()
+                        runtime.resetSession()
                     }
                 },
             )
-            pendingConfirm?.let { pending ->
-                ToolConfirmDialog(
-                    pending = pending,
-                    onAllow = { confirmer.respond(true) },
-                    onDeny = { confirmer.respond(false) },
-                )
-            }
             // 驾驶态不弹这个框（遮罩盖住），只走语音；非驾驶态弹窗点选。
             if (!driveRestricted) {
+                pendingConfirm?.let { pending ->
+                    ToolConfirmDialog(
+                        pending = pending,
+                        onAllow = { confirmer.respond(true) },
+                        onDeny = { confirmer.respond(false) },
+                    )
+                }
                 pendingQuestion?.let { pending ->
                     AskUserDialog(
                         pending = pending,
@@ -664,7 +676,7 @@ private fun parseOptionIndex(text: String, optionCount: Int): Int? {
     return digit?.minus(1)?.takeIf { it in 0 until optionCount }
 }
 
-/** 设置宿主：读写外观、模型、MCP 与语音偏好，保存后立刻刷新运行时并回到首页。 */
+/** 设置宿主：读写外观、模型、MCP 与语音偏好。 */
 @Composable
 private fun SettingsHost(
     draft: SettingsDraft,
@@ -674,7 +686,9 @@ private fun SettingsHost(
     speechOutputAvailable: Boolean,
     darkTheme: Boolean,
     onToggleTheme: () -> Unit,
-    onBackClick: () -> Unit,
+    languageSwitchable: Boolean,
+    onLanguageToggle: () -> Unit,
+    onOpenEngineer: () -> Unit,
 ) {
     var current by remember { mutableStateOf<com.aos.agent.core.llm.LlmConfig?>(null) }
     var servers by remember { mutableStateOf<List<com.aos.agent.core.tools.mcp.McpServerConfig>>(emptyList()) }
@@ -781,7 +795,11 @@ private fun SettingsHost(
             }
         },
         onOpenInstallPermissionSettings = { installer.openInstallPermissionSettings() },
-        onBackClick = onBackClick,
+        currentLanguageLabel = stringResource(R.string.language_current),
+        targetLanguageLabel = stringResource(R.string.language_switch_to),
+        languageSwitchable = languageSwitchable,
+        onLanguageToggle = onLanguageToggle,
+        onOpenEngineer = onOpenEngineer,
         onSaveModel = { baseUrl, model, apiKey ->
             scope.launch {
                 runtime.saveLlmConfig(baseUrl, model, apiKey)
