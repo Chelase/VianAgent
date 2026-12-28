@@ -10,5 +10,5 @@
     "family": "Noto Sans SC",
     "url": "https://github.com/google/fonts/tree/47d54ca1ebb14fd864695f1d39dc734f39017c33/ofl/notosanssc"
   },
-  "screenshots": "AOS-Agent AAOS emulator captures; chat uses explicitly labelled UI test fixture"
+  "screenshots": "Cropped application-area captures from a real Android Automotive OS head unit running signed release 1.5.0; system bars, vehicle sidebar, bottom media bar and all model configuration data removed"
 }

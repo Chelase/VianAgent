@@ -2,46 +2,23 @@
 
 final result: passed
 
-独立终审 disposition: ship；没有待修复的 P0/P1/P2 设计问题。部署状态单独核验。
+## 本轮范围（2026-12-28）
 
-## 视觉依据与尺寸
+- 使用真实车机签名 release 1.5.0 截图，裁切至应用内容区域 `(88,80)–(1920,992)`（1832×912），去除系统顶栏、左侧车控栏、底部媒体栏与原始截图；设置区只保留不含模型地址/密钥的通用、语音分区截图。
+- 页面重构为白底 + 墨蓝深色区 + 品牌蓝 `#0B57D0`，新增首屏叠图、四项场景切换、深色细节卡、能力列表、三步安装、开发者面板、FAQ 与下载面板。
+- 增加滚动进度条、吸顶页头状态、IntersectionObserver 显现、轻量视差与指针倾斜；无 JS 时全部内容可见；`prefers-reduced-motion: reduce` 下关闭全部动画、过渡、视差与平滑滚动。
 
-- 用户最终选定的第三版：`design/reference.png`，1159 × 1358 px。
-- 实现：<http://127.0.0.1:4173/>，白底、默认「对话」场景、FAQ 收起、图片预览关闭。
-- 对照窗口：1159 × 1358 CSS px，devicePixelRatio 约 1；浏览器截图省略右侧 15 px 滚动条，实际图像宽 1144 px。
-- 对照仅将源稿右侧空白裁掉 15 px，再将完整实现取顶部 1358 px；没有拉伸或压缩图像。
-- 同画面对照：[comparison.png](design/comparison.png)。重点区域：[comparison-hero.png](design/comparison-hero.png)；本地另保留 `comparison-screen.png`。
-- 全页证据：`desktop-final.png`（1144 × 4285）、`mobile-final.png`（375 × 4428，390 × 844 CSS px）、`wide-final.png`（1424 × 4584，1440 × 900 CSS px）、`user-1280.png`（1280 × 720 CSS px）。本地完整记录在 `.impeccable/review/website/`；仓库保留 [桌面完整截图](design/desktop.png) 与 [手机完整截图](design/mobile.png)。
-- 手机截图保留测试时的键盘焦点环；完整页面捕获前均回到顶部，字体和截图均加载完成。
+## 工程与交互检查
 
-## 五项视觉核对
-
-| 项目 | 核对结果 |
-|---|---|
-| 字体与排版 | 自托管 Noto Sans SC 可变字重；黑色首行、蓝色次行的大标题与源稿结构一致，手机按可读字号重排 |
-| 间距与结构 | 首轮收紧 header、hero 和 CTA 间距并调整桌面左右留白；后续区块采用同一网格，手机逐段堆叠 |
-| 色彩 | 采用已确认品牌蓝 #0B57D0、正文 #191C22 与白色基底；次要文字 #626B7A，满足白底正文对比度 |
-| 图片 | 使用项目现有品牌 SVG、真实 AAOS 截图和 Tabler 图标；没有用代码重画产品画面；保留截图原始 16:9 比例 |
-| 文案 | 版本来自真实 Release；明确模拟器与 UI fixture、权限依赖和实车联网待复测，不虚构车型兼容承诺 |
-
-## 对照历史与明确差异
-
-1. 首轮发现首屏上方留白偏多、CTA 与截图整体下移。修正 header 100→88 px、hero 上方 38→18 px、正文与按钮间距，并对齐桌面左右边距。
-2. 第二轮对照保留以上修正。生成稿把截图压成较扁的比例；实现保持真实 16:9，因此下方功能标题自然向后移动。生成稿的发布日期 2026-10-21 修正为真实的 2026-10-20。保留模拟器说明增加一行。这三项属于产品真实性约束。
-3. 自动 comp-diff 分数约 0.73，判定 drift；下方 missing band 对应真实截图更高引起的功能区后移。最终按合并画面与重点区域判断，不能把分数当作视觉通过结论。
-4. 检测器的小字提示已将手机元信息、图注和页脚提升至至少 12 px。剩余 padding 提示须结合 container 留白与媒体规则判断；tab 下划线不属于卡片侧边装饰。
-
-## 交互与工程检查
-
-- 手机菜单开合、点击导航后收起；桌面与手机均无横向页面溢出。
-- 场景点击与方向键切换、tabpanel 标签更新；文档入口按场景同步。
-- 图片预览打开、Escape 关闭并把焦点还给打开按钮。
-- FAQ 展开后显示实车联网问题待定位说明。
-- 下载入口指向已校验的官方正式 APK；源数据与真实 GitHub Release 响应一致。
-- 浏览器 console error / warning 均为 0。
-- 减少动态效果 CSS 分支禁用入场动画、过渡与平滑滚动；宿主没有系统偏好模拟接口，当前系统偏好为 false，该项核对了已加载 CSS，未模拟系统切换。
-- 7 项发布数据测试、静态构建及 35 处本地引用检查通过。部署验收另行记录。
-
-## 独立终审
-
-[终审记录](design/independent-review.md)逐项打开四种尺寸与 diff 裁片：字体、底色、导航、CTA、兼容信息匹配；16:9、真实日期与手机重排属于合理适配。剩余检测器命中均为误报，无 material fixes。
+- `python -m unittest discover -s site/tests -v`：7 项通过。
+- `python site/scripts/build.py`：成功（当前正式版本 `v1.2.0`）。
+- `python site/scripts/check.py`：通过，本地引用、资源清单与部署产物边界断言通过。
+- `node --check site/scripts/site.js`：语法通过。
+- Chrome headless（Playwright）1440×900 与 390×844：
+  - 页面 `scrollWidth == clientWidth`，无横向溢出；控制台 error / warning 为 0。
+  - 首屏主图、夜间叠图、场景切换（含方向键与 `aria-selected`）、图片 `<dialog>` 打开/Escape 关闭/焦点归还、手机菜单开合均正常。
+  - 滚动后 28/28 个 `[data-reveal]` 元素进入可见态；滚动进度与 `[data-parallax]` 变换随滚动更新；页头在滚动后出现投影。
+  - `reduced_motion=reduce` 模拟：全部 `[data-reveal]` 直接可见、`animation-name: none`、`scroll-behavior: auto`、视差无内联变换。
+  - JavaScript 禁用：`html` 无 `js` 类，28 个 `[data-reveal]` 均无隐藏（opacity 1）。
+- 字体子集由 `index.html` 与 `scripts/site.js` 全部 Unicode 字符加 ASCII U+0020–007E 重新生成（WOFF2，保留可变字重）。
+- 已删除旧 `terminal.png` / `panel.png` 与旧版模拟器截图引用；`site/dist` 仅包含部署所需静态文件，不含设计稿、测试、构建脚本、APK 或原始截图。

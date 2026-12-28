@@ -14,9 +14,9 @@
 
 ## 界面预览
 
-![夜间主题首页](docs/images/home-dark.png)
+![首页真车界面](site/assets/screens/home.png)
 
-AAOS 模拟器中的开发构建，1920 × 1080。支持日间、夜间主题和中英文；截图中的设备信息与版本号来自该开发环境。
+真实车机上的签名 release 构建，截图已裁去系统顶栏、左侧车控栏与底部媒体栏。支持日间、夜间主题和中英文；具体设备与网络状态以实际环境为准。
 
 ## 已有功能
 
@@ -112,14 +112,11 @@ cd aos-agent
 # macOS / Linux
 ./gradlew :app:assembleDebug
 ./gradlew :app:testDebugUnitTest
-
-# 连接 AAOS 模拟器或测试设备后运行 UI 测试
-./gradlew :app:connectedDebugAndroidTest
 ```
 
 Windows PowerShell 使用 `./gradlew.bat` 执行相同任务。
 
-Debug APK 位于 `app/build/outputs/apk/debug/app-debug.apk`。当前发布前验证包含 223 个单元测试和 AAOS 模拟器界面走查；车型实测另行记录。
+界面与设备验证只在真实车机或真实 Android 测试设备上进行，真车只安装签名 release，不安装 debug 包；没有真机环境时只写代码并跑 JVM 单测与编译，禁止启动模拟器替代（见 [`.agent-rules/rules/device-debugging.md`](.agent-rules/rules/device-debugging.md)）。当前验证包含 JVM 单元测试、真车签名 release 走查与静态检查；仪器测试待有可用测试设备时补跑。
 
 ### 正式发布
 

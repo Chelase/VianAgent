@@ -25,18 +25,24 @@ python -m http.server 4173 --directory site/dist
 
 ## 设计与资源
 
-用户选定的第三版见 `design/reference.png`；[网站设计规范](design/DESIGN.md)记录实际 token 和组件，[验收记录](design-qa.md)保留视觉对照。第三版为白底、黑色首行与蓝色次行标题、真实宽幅界面、场景切换和功能介绍。品牌蓝 `#0B57D0`，正文 `#191C22`，次要文字 `#626B7A`，浅底 `#F4F6FA`，圆角 14 px。字号与间距由响应式 CSS 统一管理，支持减少动态效果设置。
+[网站设计规范](design/DESIGN.md)记录当前 token 与组件，[验收记录](design-qa.md)保留本轮视觉与交互核对。
+
+当前页面采用高端简洁的白底 + 墨蓝深色区，品牌蓝 `#0B57D0`、正文 `#191C22`、次要文字 `#626B7A`、浅底 `#F4F6FA`。首屏以真车首页为主视觉，叠放夜间主题小图；页面包含滚动显现、滚动进度、轻量视差与悬停微动效，并在 `prefers-reduced-motion: reduce` 下全部关闭。无 JavaScript 时所有内容保持可见。
 
 | 资源 | 来源及许可 |
 |---|---|
 | `assets/brand.svg` | 已确认的项目图标，来自 `artwork/aos-agent-icon.svg` |
-| `screens/home.png` | `docs/images/home-dark.png`，AAOS 模拟器开发构建 |
-| `screens/terminal.png`、`panel.png`、`voice.png` | `.impeccable/review/round2-1920-dark/`；模拟器，语音图展示权限缺失状态 |
-| `screens/chat.png` | `.impeccable/review/round1-1920-fixture/chat-fixture.png`；明确标注的 UI 测试示例 |
+| `screens/home.png` | 真实车机截图的 AOS-Agent 应用区域（裁去系统顶栏、左侧车控栏与底部媒体栏） |
+| `screens/chat.png` | 同上，真实车机对话页 |
+| `screens/browser.png` | 同上，真实车机浏览器页 |
+| `screens/settings.png` | 同上，真实车机设置「通用」分区（不含模型地址或密钥） |
+| `screens/dark.png` | 同上，真实车机夜间主题设置页（不含模型地址或密钥） |
+| `screens/voice.png` | 同上，真实车机设置「语音」分区 |
+| `screens/engineer.png` | 同上，真实车机工程师模式只读诊断页 |
 | `assets/icons/` | Tabler Icons，MIT；保留 `assets/licenses/tabler-MIT.txt` |
 | `assets/fonts/aos-sans-sc.woff2` | Noto Sans SC 可变字体的页面字符子集，OFL-1.1；保留 `assets/licenses/noto-sans-sc-OFL.txt` |
 
-固定上游版本与来源记录在 `assets/sources.json`。截图中的系统状态、设备和开发版本不代表实时实车；不得移除说明。
+固定上游版本与来源记录在 `assets/sources.json`。所有截图均为真实车机 release 构建实拍，已裁切到应用内容区域并舍弃原始截图；不得把截图中的具体模型配置、网络或设备状态写成通用承诺。
 
 字体仅在新增字符时重新生成。下载 `assets/sources.json` 固定版本的 `NotoSansSC[wght].ttf`，安装 `fonttools[woff]`，使用 fontTools subset，以 `index.html` 与 `scripts/site.js` 的全部 Unicode 字符加 ASCII U+0020–007E 为字符集，输出 WOFF2，保留可变字重和 OpenType 布局。新字符必须加入子集，避免字体回退。
 

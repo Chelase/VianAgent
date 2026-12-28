@@ -51,8 +51,10 @@ def check():
         target = (ROOT / "styles" / ref).resolve()
         assert target.is_relative_to(ROOT.resolve()) and target.is_file(), f"Missing CSS asset {ref}"
         checked += 1
-    for name in ["home", "chat", "terminal", "panel", "voice"]:
+    for name in ["home", "chat", "browser", "settings", "dark", "voice", "engineer"]:
         assert (ROOT / f"assets/screens/{name}.png").is_file()
+    for retired in ["terminal", "panel"]:
+        assert not (ROOT / f"assets/screens/{retired}.png").exists()
     assert (ROOT / "assets/fonts/aos-sans-sc.woff2").read_bytes().startswith(b"wOF2")
     assert not (ROOT / "design").exists()
     assert not (ROOT / "scripts/build.py").exists()
