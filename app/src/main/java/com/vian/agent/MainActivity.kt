@@ -93,6 +93,7 @@ import com.vian.agent.system.voice.WakeModelState
 import com.vian.agent.ui.browser.BrowserScreen
 import com.vian.agent.ui.browser.BrowserViewModel
 import com.vian.agent.ui.engineer.EngineerModeScreen
+import com.vian.agent.ui.engineer.VehicleAdaptationCard
 import com.vian.agent.ui.components.VianAppShell
 import com.vian.agent.ui.components.VianDestination as Destination
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -539,6 +540,18 @@ private fun VianAgentApp(
                                     },
                                 )
                                 Destination.Engineer -> EngineerModeScreen(
+                                    adaptationCard = {
+                                        VehicleAdaptationCard(
+                                            reader = vehicle.reader,
+                                            canEdit = canResumeQueuedUrl && !skydiveHudState.phase.isActive,
+                                            stillAllowed = {
+                                                !driveRestrictionPreview &&
+                                                    driveRestriction.value != DriveRestriction.RESTRICTED &&
+                                                    vehicle.status.motion == VehicleMotion.Parked &&
+                                                    !liveHub.skydiveController.hudState.value.phase.isActive
+                                            },
+                                        )
+                                    },
                                     systemInfo = systemInfo,
                                     wakePhrases = WakeWordPhrases.build(voiceSettings.agentName, voiceSettings.wakeVariants),
                                     driveDiagnostics = driveDiagnostics,

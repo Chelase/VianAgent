@@ -1,0 +1,29 @@
+<resources>
+    <string name="adapt_screen_hint">可手动填写，或通过已授权的无障碍服务读取同屏原车窗口里的数值。只在本机提取，不截图。</string>
+    <string name="adapt_read">读取同屏仪表</string>
+    <string name="adapt_read_failed">没有找到唯一可读数值，请手动填写。</string>
+    <string name="adapt_read_found">已填入建议值，请与原车仪表核对后一并确认。</string>
+    <string name="adapt_title">车辆适配</string>
+    <string name="adapt_unavailable">当前无法获取车辆属性目录，请检查车辆服务和读取权限。</string>
+    <string name="adapt_loading">正在发现本机可读取的属性…</string>
+    <string name="adapt_summary">可见属性 %1$d 项 · 已知标准字段 %2$d 项 · 候选 %3$d 项</string>
+    <string name="adapt_demo">检测到演示车况，已屏蔽标准读数。</string>
+    <string name="adapt_profile">匹配内置配置 %1$s</string>
+    <string name="adapt_empty">未发现可独立核验的扩展字段。当前仍可使用有效的标准或内置读数。</string>
+    <string name="adapt_instructions">请在驻车时对照原车仪表，分别录入两次有变化的读数。自动比对结果仅供参考。</string>
+    <string name="adapt_park">请在确认驻车并结束自动操作后核对。</string>
+    <string name="adapt_active">已启用</string>
+    <string name="adapt_checks">待核验 · %1$d/2</string>
+    <string name="adapt_pending">等待自动比对</string>
+    <string name="adapt_no_signal">候选读数当前不可用</string>
+    <string name="adapt_no_reference">缺少可比对的标准或内置读数</string>
+    <string name="adapt_match">与现有读数一致</string>
+    <string name="adapt_changed_match">读数变化后仍一致</string>
+    <string name="adapt_conflict">与现有读数有出入，请核对仪表</string>
+    <string name="adapt_review">核对配置</string>
+    <string name="adapt_reference">原车仪表读数（%1$s）</string>
+    <string name="adapt_check">核对当前读数</string>
+    <string name="adapt_activate">确认启用此来源</string>
+    <string name="adapt_rollback">回退至上一来源</string>
+    <string name="adapt_refresh">重新发现属性</string>
+</resources>

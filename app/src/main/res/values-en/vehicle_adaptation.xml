@@ -1,0 +1,29 @@
+<resources>
+    <string name="adapt_screen_hint">Enter a value or use authorized accessibility to read a visible vehicle panel locally. No screenshot is taken.</string>
+    <string name="adapt_read">Read visible instruments</string>
+    <string name="adapt_read_failed">No unique reading found. Enter the value manually.</string>
+    <string name="adapt_read_found">Confirm the suggested value against your instruments before submitting.</string>
+    <string name="adapt_title">Vehicle adaptation</string>
+    <string name="adapt_unavailable">Vehicle properties unavailable. Check car services and read permissions.</string>
+    <string name="adapt_loading">Discovering available properties…</string>
+    <string name="adapt_summary">%1$d visible properties · %2$d recognized standard fields · %3$d candidates</string>
+    <string name="adapt_demo">Demo vehicle detected. Standard readings are ignored.</string>
+    <string name="adapt_profile">Built-in profile · %1$s</string>
+    <string name="adapt_empty">No eligible vendor candidates. Valid standard or built-in readings remain available.</string>
+    <string name="adapt_instructions">While parked, enter two different readings from the original instruments on separate occasions. Automatic comparisons are advisory.</string>
+    <string name="adapt_park">Review after parking is confirmed and automation has stopped.</string>
+    <string name="adapt_active">Active</string>
+    <string name="adapt_checks">Pending · %1$d/2</string>
+    <string name="adapt_pending">Awaiting automatic comparison</string>
+    <string name="adapt_no_signal">Candidate currently unavailable</string>
+    <string name="adapt_no_reference">No standard or built-in reading for comparison</string>
+    <string name="adapt_match">Matches current reading</string>
+    <string name="adapt_changed_match">Still matches after a change</string>
+    <string name="adapt_conflict">Differs from current reading. Check the instruments.</string>
+    <string name="adapt_review">Review mapping</string>
+    <string name="adapt_reference">Instrument reading (%1$s)</string>
+    <string name="adapt_check">Compare reading</string>
+    <string name="adapt_activate">Activate this source</string>
+    <string name="adapt_rollback">Restore previous source</string>
+    <string name="adapt_refresh">Refresh properties</string>
+</resources>

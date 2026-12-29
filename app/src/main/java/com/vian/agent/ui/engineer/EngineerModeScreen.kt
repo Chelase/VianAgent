@@ -70,6 +70,7 @@ fun EngineerModeScreen(
     mossEngineMode: VoiceEngineMode = VoiceEngineMode.CLASSIC,
     onProbeControl: (() -> Unit)? = null,
     onBootstrapControl: (() -> Unit)? = null,
+    adaptationCard: (@Composable () -> Unit)? = null,
 ) {
     DisposableEffect(Unit) {
         WakeDebug.open()
@@ -128,11 +129,13 @@ fun EngineerModeScreen(
                             verticalArrangement = Arrangement.spacedBy(VianSpacing.lg),
                         ) {
                             VehicleSignalsCard(vehicleStatus)
+                            adaptationCard?.invoke()
                             SystemAndDeviceCard(systemInfo = systemInfo)
                         }
                     }
                 } else {
                     VehicleSignalsCard(vehicleStatus)
+                    adaptationCard?.invoke()
                     if (driveDiagnostics != null) {
                         DriveDiagnosticsCard(diagnostics = driveDiagnostics)
                     }
