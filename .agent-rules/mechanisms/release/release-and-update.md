@@ -17,6 +17,9 @@ GitHub Actions 出签名 release 与一份 `vian-update.json` 清单，车机端
 | CI | `.github/workflows/release.yml` | tag `v*`：还原 keystore → 签名构建 → `apksigner verify` → 生成 `vian-update.json` → 建 Release |
 | Core | `core/update/UpdateDecision.kt` | 清单数据类 + 手工 JSON 解析 + 版本比较 + 主机白名单（纯函数，可单测） |
 | Core | `core/update/UpdateChecker.kt` | `UpdateChecker` 接口 + OkHttp 实现（404 与断网分开报） |
+| Core | `core/update/UpdateMonitor.kt` | 前后台及手动检查共享结果，控制并发与检查间隔，恢复时复核清单 |
+| Data | `data/store/AppUpdateStore.kt` | DataStore 保存开关、上次检查的本地版本、时间、失败标记和可用清单 |
+| System | `system/update/AppUpdates.kt`、`UpdateCheckJob.kt` | 正式包联网补查，注册和取消系统周期任务 |
 | Core | `core/update/Checksum.kt` | SHA-256 逐位比对；格式不合格直接算不通过 |
 | Core | `core/update/InstallGates.kt` | 安装前两道门的判定（先权限、后有无安装器） |
 | System | `system/update/ApkInstaller.kt` | 下载到 `cacheDir/update` → 校验 → FileProvider 授权 → 拉起安装器 |
@@ -37,7 +40,8 @@ GitHub Actions 出签名 release 与一份 `vian-update.json` 清单，车机端
      ├─ 重命名 VianAgent-1.2.3.apk → sha256sum → 生成 vian-update.json（apkUrl 由 tag 拼出）
      └─ gh release create/upload：APK + vian-update.json 两个附件
 
-[检查] 设置页「版本与更新」点"检查更新"
+[检查] 回前台、后台联网任务或「设置 → 通用 → 检查更新」
+   UpdateMonitor.check() 合并并发请求，手动检查跳过自动开关和间隔限制
    HttpUpdateChecker.check()
      GET https://github.com/<repo>/releases/latest/download/vian-update.json   // 别名，不走有速率限制的 API
        ├─ 404            → BAD_MANIFEST（"还没发版本"，不是"连不上"）
@@ -50,7 +54,7 @@ GitHub Actions 出签名 release 与一份 `vian-update.json` 清单，车机端
                        ├─ 远端 <= 本地               → UpToDate
                        └─ 远端 >  本地               → Available(manifest) → 界面给"下载并安装"
 
-[安装] 点"下载并安装"
+[安装] 驻车、无驾驶限制且应用在前台时点"下载并安装"
    InstallGates.decide(canRequestPackageInstalls(), installerPresent())
      ├─ PERMISSION_NEEDED → 说明原因 + "去系统设置允许"；ON_RESUME 时重探（回来就能点）
      ├─ NO_INSTALLER      → 说明这台车没有安装程序，走商店/厂商升级
@@ -58,13 +62,22 @@ GitHub Actions 出签名 release 与一份 `vian-update.json` 清单，车机端
                    ├─ 地址不在白名单 → UNTRUSTED_URL（根本不发起下载）
                    ├─ 流式写 cacheDir/update/<净化后的文件名>，按百分点回调进度
                    ├─ 下完重开流逐位比 SHA-256：不过 → 删文件 → CHECKSUM_MISMATCH
-                   └─ 过 → FileProvider.getUriForFile(<pkg>.fileprovider) → ACTION_VIEW + 读授权
+                   └─ 过 → 复核前台、驻车、驾驶限制、当前清单与安装能力
+                            → FileProvider.getUriForFile(<pkg>.fileprovider) → ACTION_VIEW + 读授权
                             → startActivity 拉起系统安装器（用户在系统弹窗里确认）
 ```
 
+## 自动检查
+
+- v1.7.0 及更早的已安装版本需要先手动升级。含此功能的正式包首次回到前台时读取开关，默认开启。调试包只提供手动检查。
+- `JobScheduler` 在联网条件下约每 6 小时检查一次，任务跨重启保留。前台恢复时补注册缺失的任务。系统休眠、厂商后台限制和外网不可用均可能推迟检查。只取最新正式版清单，无法保证发布后即时提示。
+- 前台和后台共享检查间隔。成功后 1 小时、失败后 15 分钟内不重复请求。断网跳过不计次数，本地版本变化或时钟回拨可提前复查。清单请求总超时 20 秒，解压后上限 64 KiB。系统停止任务时同步取消网络请求。
+- 「设置 → 通用」可关闭自动检查并取消调度。手动检查仍可用。自动失败不弹窗，保留已通过校验的新版提示。手动失败会说明原因。应用重启时按本地版本、下载来源与校验和格式复核缓存。
+- 发现新版时，驻车且无驾驶限制才显示导航圆点。下载由用户发起。无法确认驻车、下载后已离开前台或车辆起步时，不拉起安装器。无法读取驻车信号的车型仍可通过官方发布页获取 APK。
+
 ## 使用点
 
-- 设置页「版本与更新」卡：唯一入口，手动检查（没有后台轮询）。
+- 设置页「通用」包含当前版本、自动检查开关、手动检查与安装入口。
 - CI：`ci.yml` 每次 PR/主干；`release.yml` 只在打 tag 或手动触发时出版本。
 - 系统安装器：最终确认权在系统与用户手里，本应用只负责把校验过的包交出去。
 
@@ -73,11 +86,11 @@ GitHub Actions 出签名 release 与一份 `vian-update.json` 清单，车机端
 | 要做什么 | 改哪里 | 怎么改 |
 |---|---|---|
 | 发新版本 | 打 tag `vX.Y.Z` 推上去 | 版本号从 tag 推导，`vian-update.json` 由 CI 生成，不要手改仓库里的清单 |
-| 换更新源 | `UpdateChecker.MANIFEST_URL` + `UpdateDecision.ALLOWED_HOSTS` | 两处必须一起改；白名单是精确主机匹配，别改成后缀匹配 |
+| 换更新源 | `HttpUpdateChecker.MANIFEST_URL` + `UpdateDecision.ALLOWED_HOSTS` | 两处一起核对，白名单采用精确主机匹配 |
 | 加清单字段 | `release.yml` 生成段 + `UpdateManifest` + `parse` | 手工解析按工程约定（不引序列化插件），缺字段要当坏清单而不是猜默认值 |
 | 换签名密钥 | 本机重生成 + 同步三个 secrets | 旧包与新包签名不同就互相覆盖不了，换 key 等于换升级链路，先想清 |
 | 改安装能力探测 | `ApkInstaller.canRequestInstalls()/installerPresent()` | 顺序不能反：没授权时先讲授权，别让用户去够一个不存在的安装器 |
-| 要后台定时检查 | 新增调度 + 网络策略决策 | **当前刻意不做**：车机流量与网络策略未定，先要一个决策再动手 |
+| 调整检查频率 | `AppUpdates.INTERVAL`、`UpdateMonitor.due()` | 同步中英文开关说明、README 与间隔测试 |
 
 ## 关键约束
 
@@ -98,9 +111,7 @@ GitHub Actions 出签名 release 与一份 `vian-update.json` 清单，车机端
 - **本地出版本**：`./gradlew :app:assembleRelease -PVERSION_CODE=… -PVERSION_NAME=…`，
   用 `apksigner verify --print-certs` 确认签名；缺 `keystore.properties` 时应立刻失败并说明原因。
 - **排查**："清单读不懂"先查清单内容与 Release 是否存在（404 也归此类）；"连不上"只是 HTTP 非成功响应或连接异常的统称，当前没有细分无路由、DNS、TLS 和发布站点不可达。实车先分别验证外网与 GitHub 发布地址，再定位出口、认证门户或站点访问问题；"来源不在白名单"查清单 `apkUrl`。模拟器可用 `adb reverse tcp:7897 tcp:7897` 与系统代理借宿主出网，宿主构建代理不代表车机联网已修复。
-- **验证**：`./gradlew :app:testDebugUnitTest`（清单解析/版本比较/白名单/校验和/门控共 20 例，
-  网络层用 OkHttp 拦截器灌假响应）。模拟器可验到"检查更新真发请求 + 四种回音文案 +
-  FileProvider 与安装权限已注册"（`dumpsys package com.vian.agent`）。
+- **离车验证**用 `./gradlew :app:testDebugUnitTest` 覆盖检查间隔、并发、取消、开关、缓存复核、持久化、异常响应、校验和与安装权限。真实后台调度和安装流程留待实车验收。
 - **必须真机或首发版本才能验**：完整"下载→校验→系统安装器→升级成功"这一趟，
   要有第一个真实 Release 才跑得通；**2026-10-03 模拟器已实测走通**（v1.0.0→v1.0.1，同签名升级，匿名拉公开清单）。截至 2026-10-28，实车报告 P1-1 的更新联网失败仍无修复与复测记录；当时 WiFi 断开、4G 未注册、默认以太网曾带认证门户标记，具体失败原因待连车定位。
 - **车机镜像的"允许未知来源"页是 stub**：AAOS 模拟器上 `ACTION_MANAGE_UNKNOWN_APP_SOURCES` 解析到
@@ -109,4 +120,4 @@ GitHub Actions 出签名 release 与一份 `vian-update.json` 清单，车机端
   测试授权用 `adb shell appops set com.vian.agent REQUEST_INSTALL_PACKAGES allow`（等价于拨开关），
   真机要走 OEM 提供的入口。授权回来靠 ON_RESUME 重探解除按钮禁用，已实测。
 
-> 更新时间：2026-10-28
+> 更新时间：2026-12-29
