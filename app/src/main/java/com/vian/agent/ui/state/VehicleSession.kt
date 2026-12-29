@@ -17,20 +17,33 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.vian.agent.system.vehicle.AndroidVehicleReader
-import com.vian.agent.system.vehicle.SgmwVehicleReader
+import com.vian.agent.system.vehicle.AdaptiveVehicleReader
+import com.vian.agent.system.vehicle.BundledVehicleReader
+import com.vian.agent.system.vehicle.VehicleProfiles
 import com.vian.agent.system.vehicle.VehiclePropertyAllowlist
 import com.vian.agent.system.vehicle.VehicleStatus
 import com.vian.agent.system.vehicle.VehicleStatusReader
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** 同一 Activity 共用车机连接。工具按需重新采样，UI 只在前台采样。 */
 internal class VehicleSession(context: Context) : AutoCloseable {
     private val app = context.applicationContext
     private val source = AndroidVehicleReader(app)
-    val reader = SgmwVehicleReader(source)
+    private val bundled = BundledVehicleReader.create(app, source)
     val allowlist = VehiclePropertyAllowlist.parseAsset(app)
+    val reader = AdaptiveVehicleReader(
+        bundled,
+        allowlist,
+        VehicleProfiles(app.noBackupFilesDir.resolve("vehicle-profile.json")),
+        discover = { refresh ->
+            val catalog = if (refresh) source.rediscover() else source.discover()
+            catalog?.let { bundled.excludeBundled(it) }
+        },
+        sample = source::sample,
+    )
     val statusReader = VehicleStatusReader(reader, allowlist)
     var status by mutableStateOf(VehicleStatus())
     var requestPermissions by mutableStateOf<(() -> Unit)?>(null)
@@ -60,6 +73,13 @@ internal fun rememberVehicleSession(): VehicleSession {
     DisposableEffect(session) { onDispose { session.close() } }
     LaunchedEffect(session, owner, permissionRevision) {
         owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            launch(Dispatchers.IO) {
+                session.reader.report(refresh = true)
+                while (true) {
+                    session.reader.compareNext()
+                    delay(15_000)
+                }
+            }
             try {
                 var previous: List<String>? = null
                 while (true) {

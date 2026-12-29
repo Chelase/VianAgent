@@ -2,13 +2,16 @@ package com.vian.agent.system.vehicle
 
 import android.car.Car
 import android.car.VehiclePropertyIds
+import android.car.hardware.CarPropertyConfig
 import android.car.hardware.CarPropertyValue
 import android.car.hardware.property.CarPropertyManager
 import android.content.Context
 import android.content.pm.PackageManager
+import android.os.Build
 import android.os.SystemClock
 import com.vian.agent.core.tools.DegradeStatus
 import com.vian.agent.system.Capabilities
+import java.lang.reflect.Modifier
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -25,6 +28,17 @@ class AndroidVehicleReader(
     private val hasCarApi by lazy { Capabilities.detect(appContext).hasCarApi }
     private val car = AtomicReference<Car?>()
     private val connectLock = Mutex()
+    private val catalogLock = Mutex()
+    @Volatile private var cachedCatalog: Pair<Source, VehicleCatalog>? = null
+    private val standardNames by lazy { VehiclePropertyAllowlist.parseAsset(appContext).names }
+    private val constants by lazy {
+        VehiclePropertyIds::class.java.fields.mapNotNull { field ->
+            if (field.type != Int::class.javaPrimitiveType || !Modifier.isStatic(field.modifiers) ||
+                !Modifier.isFinal(field.modifiers)
+            ) return@mapNotNull null
+            field.name to field.getInt(null)
+        }.toMap()
+    }
     private var retryAfterMs = 0L
     private var demo: Boolean? = null
     @Volatile private var closed = false
@@ -51,12 +65,66 @@ class AndroidVehicleReader(
         }
     }
 
-    /** 厂商信号只接受固定枚举，且必须与本机框架的属性名和 ID 同时吻合。 */
-    internal suspend fun readSgmw(signal: SgmwSignal): VehicleReading = withSource(signal.name) { source ->
+    /** 内置适配信号必须与本机框架的属性名和 ID 同时吻合。 */
+    internal suspend fun readBundled(signal: BundledSignal): VehicleReading = withSource(signal.name) { source ->
         if (source.isDemo && resolvePropertyId(signal.name) == signal.id) {
             source.manager.readGlobal(signal.name, signal.id)
         } else {
-            VehicleReading.Missing(DegradeStatus.Unsupported, "本机未确认 SGMW 属性 ${signal.name}")
+            VehicleReading.Missing(DegradeStatus.Unsupported, "本机未确认厂商属性 ${signal.name}")
+        }
+    }
+
+    internal suspend fun discover(): VehicleCatalog? = withCatalog { _, catalog -> catalog }
+
+    internal suspend fun rediscover(): VehicleCatalog? = withCatalog(refresh = true) { _, catalog -> catalog }
+
+    internal suspend fun sample(candidate: VehicleCandidate): Double? = withCatalog { manager, catalog ->
+        // 在任何按 ID 查询前检查整条映射，禁止模型或本地配置任意替换编号、用途、单位。
+        if (candidate !in catalog.candidates || resolvePropertyId(candidate.name) != candidate.id) return@withCatalog null
+        val config = manager.getCarPropertyConfig(candidate.id)?.metadata() ?: return@withCatalog null
+        if (config.id != candidate.id || !config.isCandidateSource()) return@withCatalog null
+        val value = manager.getProperty(config.type, candidate.id, AREA_GLOBAL) ?: return@withCatalog null
+        if (value.propertyId != candidate.id || value.areaId != AREA_GLOBAL) return@withCatalog null
+        VehicleDiscovery.decode(config, candidate, value.timestamp, SystemClock.elapsedRealtimeNanos(), value.status) {
+            value.value
+        }
+    }
+
+    private fun CarPropertyConfig<*>.metadata() = DiscoveryProperty(
+        id = propertyId,
+        access = access,
+        global = isGlobalProperty && areaIds.singleOrNull() == AREA_GLOBAL,
+        type = propertyType,
+        changeMode = changeMode,
+        config = configArray.toList(),
+    )
+
+    /** 目录只随当前连接复用。刷新失败、服务断开、身份改变时不得继续使用旧目录。 */
+    private suspend fun <T> withCatalog(
+        refresh: Boolean = false,
+        block: (CarPropertyManager, VehicleCatalog) -> T?,
+    ): T? = withContext(Dispatchers.IO) {
+        catalogLock.withLock {
+            if (refresh) cachedCatalog = null
+            try {
+                if (!hasCarApi) return@withLock null
+                val source = connect() ?: return@withLock null
+                val catalog = cachedCatalog?.takeIf { it.first == source }?.second ?: VehicleDiscovery.catalog(
+                    software = "${Build.MANUFACTURER}|${Build.MODEL}|${Build.FINGERPRINT}",
+                    properties = source.manager.propertyList.map { it.metadata() },
+                    constants = constants,
+                    allowlist = standardNames,
+                    isDemo = source.isDemo,
+                ).also { cachedCatalog = source to it }
+                if (closed || car.get()?.isConnected != true) return@withLock null
+                block(source.manager, catalog)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: LinkageError) {
+                null
+            } catch (_: Exception) {
+                null
+            }
         }
     }
 
@@ -111,7 +179,7 @@ class AndroidVehicleReader(
         VehiclePropertyIds::class.java.getField(name).getInt(null)
     }.getOrNull()
 
-    private class Source(val manager: CarPropertyManager, val isDemo: Boolean)
+    private data class Source(val manager: CarPropertyManager, val isDemo: Boolean)
 
     /** 仅在读时重连，一次查询的多个字段共用连接。不能跨 Car 服务重启缓存 manager。 */
     private suspend fun connect(): Source? = connectLock.withLock {
@@ -125,6 +193,7 @@ class AndroidVehicleReader(
             demo = null
             current = Car.createCar(appContext, null, CONNECT_WAIT_MS) { instance, ready ->
                 if (!ready && car.compareAndSet(instance, null)) {
+                    cachedCatalog = null
                     runCatching { instance.disconnect() }
                 }
             }
@@ -172,6 +241,7 @@ class AndroidVehicleReader(
     }
 
     private fun disconnect() {
+        cachedCatalog = null
         runCatching { car.getAndSet(null)?.disconnect() }
     }
 

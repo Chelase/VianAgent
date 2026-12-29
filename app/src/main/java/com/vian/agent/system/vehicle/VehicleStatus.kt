@@ -122,9 +122,13 @@ class VehicleStatusReader(
                 battery.levelPercent?.let { VehicleReading.Number(it.toDouble()) }
                     ?: VehicleReading.Missing(battery.unavailableStatus ?: DegradeStatus.Unsupported, battery.detail)
             }
-            "FUEL_LITERS" -> raw("FUEL_LEVEL").convert { it / 1000.0 }
-            "FUEL_PERCENT" -> fuelPercent()
-            "RANGE_KM" -> raw("RANGE_REMAINING").convert { it / 1000.0 }
+            "FUEL_LITERS" -> supplement?.supplemental(name)?.let { validate(name, it) }
+                ?: raw("FUEL_LEVEL").convert { it / 1000.0 }
+            "FUEL_PERCENT" -> supplement?.supplemental(name)?.let {
+                validate(name, it).convert { percent -> percent.roundToInt().toDouble() }
+            } ?: fuelPercent()
+            "RANGE_KM" -> supplement?.supplemental(name)?.let { validate(name, it) }
+                ?: raw("RANGE_REMAINING").convert { it / 1000.0 }
             "EV_RANGE_KM", "FUEL_RANGE_KM" -> supplement?.supplemental(name)?.let { validate(name, it) }
                 ?: unsupported("本车未提供 $name")
             "SPEED_KMH" -> raw("PERF_VEHICLE_SPEED").convert { abs(it) * 3.6 }
@@ -159,10 +163,10 @@ class VehicleStatusReader(
         if (reading is VehicleReading.Missing) return reading
         val value = reading.number
         val valid = when (name) {
-            "BATTERY_PERCENT" -> value != null && value in 0.0..100.0
+            "BATTERY_PERCENT", "FUEL_PERCENT" -> value != null && value in 0.0..100.0
             "EV_BATTERY_LEVEL" -> value != null && value >= 0 &&
                 (allowlist.batteryLevelUnit != BatteryLevelUnit.Percent || value <= 100)
-            "PERF_ODOMETER", "RANGE_REMAINING", "FUEL_LEVEL", "EV_RANGE_KM", "FUEL_RANGE_KM" ->
+            "PERF_ODOMETER", "RANGE_REMAINING", "FUEL_LEVEL", "FUEL_LITERS", "RANGE_KM", "EV_RANGE_KM", "FUEL_RANGE_KM" ->
                 value != null && value >= 0
             "EV_CURRENT_BATTERY_CAPACITY", "INFO_EV_BATTERY_CAPACITY", "INFO_FUEL_CAPACITY" ->
                 value != null && value > 0

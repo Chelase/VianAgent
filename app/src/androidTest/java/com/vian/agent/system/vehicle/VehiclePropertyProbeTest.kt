@@ -33,7 +33,7 @@ class VehiclePropertyProbeTest {
         assertTrue("allowlist 不该是空", allowlist.readable.isNotEmpty())
 
         val results = AndroidVehicleReader(context).use { reader ->
-            val status = VehicleStatusReader(SgmwVehicleReader(reader), allowlist)
+            val status = VehicleStatusReader(BundledVehicleReader.create(context, reader), allowlist)
             runBlocking { status.readFields(status.units.keys) }
         }
 
