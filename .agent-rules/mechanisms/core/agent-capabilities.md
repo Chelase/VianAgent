@@ -64,7 +64,8 @@ VianAgent 是一个车载 AI Agent，具备工具调用、插件扩展、多步�
 | Core | `core/tools/mcp/`（MCP client 工具来源） | `StreamableHttpTransport` → `McpClient` → `McpToolAdapter` → `McpToolSource`，远端工具变成本地 `Tool` | 已实现（MVP Step 6；真实 server 互通待验证） |
 | Core | PluginManager.kt | 插件热加载与管理 | 待规划（Batch 3），参考 OpenClaw Plugin System |
 | Core | TaskPlanner.kt | 多步任务规划与执行 | 待规划，参考 OpenClaw / Hermes |
-| Tools | `core/tools/VehicleBasicTool.kt` | 唯一车辆只读工具，字段由 allowlist 决定 | 已实现（MVP Step 3） |
+| Tools | `core/tools/VehicleBasicTool.kt` | 日常车况读数，与首页共用换算和已核验的本机映射 | 已实现 |
+| Tools | `core/tools/VehicleAdaptationTools.kt` | `vehicle_adaptation` 使用发现、检查、采样、核验进度和诊断工具，执行层复核本轮工具子集。配置由车主在工程师模式确认 | 已实现（v1.7.0，待实车验收） |
 | Tools | `core/tools/ShellTool.kt` | argv 直执；`grep`/`head` 参数过滤；头尾截断 + `full_output` 落盘 + `truncation_notice` 二次读取指引 | 已实现（Harness H4；截断指引 2026-10-28） |
 | Tools | `core/tools/FileReadTool.kt` | 只读分页读 `shell_exec` 落盘全文：`path/offset/limit/grep`，只限工具输出目录，目录外拒 | 已实现（P3 2026-10-28） |
 | Tools | `core/tools/SystemInfoTool.kt` | 复用 SystemInfoReader | 已实现（MVP Step 3） |
