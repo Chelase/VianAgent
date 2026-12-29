@@ -8,6 +8,7 @@ import com.vian.agent.core.engine.PromptAssembler
 import com.vian.agent.core.engine.PromptSections
 import com.vian.agent.core.llm.LlmConfig
 import com.vian.agent.core.llm.LlmMessage
+import com.vian.agent.core.llm.LlmProvider
 import com.vian.agent.core.llm.OpenAiCompatibleProvider
 import com.vian.agent.core.session.SessionLog
 import com.vian.agent.core.skills.AssetSkillLoader
@@ -26,6 +27,7 @@ import com.vian.agent.core.tools.BrowserReadTool
 import com.vian.agent.core.tools.BrowserSnapshotTool
 import com.vian.agent.core.tools.BrowserTabsTool
 import com.vian.agent.core.tools.Tool
+import com.vian.agent.core.tools.ToolResult
 import com.vian.agent.core.tools.ToolSystem
 import com.vian.agent.core.tools.VehicleBasicTool
 import com.vian.agent.core.tools.WebSearchTool
@@ -39,6 +41,7 @@ import com.vian.agent.core.tools.mcp.StreamableHttpTransport
 import com.vian.agent.data.store.LlmConfigStore
 import com.vian.agent.data.store.LlmProfileStore
 import com.vian.agent.data.store.McpServerStore
+import com.vian.agent.runtime.live.VianLiveHub
 import com.vian.agent.system.llm.LlmStateMirror
 import com.vian.agent.system.AndroidSystemInfoReader
 import com.vian.agent.system.vehicle.VehicleReader
@@ -50,6 +53,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import okhttp3.OkHttpClient
 
 /** 运行状态快照：只给描述与掩码，绝不含 apiKey / MCP token 明文。 */
@@ -97,11 +104,15 @@ class AgentRuntime(
     private val appContext = context.applicationContext
     private val llmConfigStore = LlmConfigStore(appContext)
     private val mcpServerStore = McpServerStore(appContext)
+    private val liveHub = VianLiveHub.get(appContext)
 
     private val httpClient = OkHttpClient.Builder()
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(60, TimeUnit.SECONDS)
         .build()
+
+    @Volatile
+    private var cachedLlmConfig: LlmConfig? = null
 
     private var skillRegistry: SkillRegistry = SkillRegistry.parseAll(AssetSkillLoader(appContext).load())
     private var toolSystem: ToolSystem = ToolSystem()
@@ -116,12 +127,25 @@ class AgentRuntime(
     private val promptAssembler = PromptAssembler(PromptSections.defaults())
     private var sessionContext: ContextManager? = null
 
+    init {
+        attachLiveHubHooks(
+            systemInfoTool = SystemInfoTool(AndroidSystemInfoReader(appContext)),
+            vehicleBasicTool = VehicleBasicTool(vehicleAllowlist, vehicleReader),
+            webSearchTool = WebSearchTool(
+                provider = CompositeSearchProvider(
+                    listOf(BingChinaSearchProvider(), DuckDuckGoSearchProvider()),
+                ),
+            ),
+        )
+    }
+
     fun setToolApproval(
         confirmer: com.vian.agent.core.tools.ToolConfirmer?,
         isDriveRestricted: () -> Boolean,
     ) {
         toolConfirmer = confirmer
         driveRestricted = isDriveRestricted
+        liveHub.attachRuntimeHooks(isDriveRestricted = { driveRestricted() })
     }
 
     /** 结构化提问通道：弹窗（非驾驶）或语音（驾驶），由界面层注入。 */
@@ -141,10 +165,19 @@ class AgentRuntime(
 
     /** 本地工具 + 已加载的远端工具；进页面与每次发送前都可以再调一次。 */
     suspend fun refresh() {
+        cachedLlmConfig = llmConfigStore.current()
         val toolOutputDir = File(appContext.filesDir, "tool-output")
+        val systemInfoTool = SystemInfoTool(AndroidSystemInfoReader(appContext))
+        val vehicleBasicTool = VehicleBasicTool(vehicleAllowlist, vehicleReader)
+        val webSearchTool = WebSearchTool(
+            provider = CompositeSearchProvider(
+                listOf(BingChinaSearchProvider(), DuckDuckGoSearchProvider()),
+            ),
+        )
+        attachLiveHubHooks(systemInfoTool, vehicleBasicTool, webSearchTool)
         val localTools: List<Tool> = listOf(
-            SystemInfoTool(AndroidSystemInfoReader(appContext)),
-            VehicleBasicTool(vehicleAllowlist, vehicleReader),
+            systemInfoTool,
+            vehicleBasicTool,
             // shell 只放免确认的只读诊断命令；名单外一律走确认，未注入确认器即拒。
             // pm/cmd/am 等调度器不黑名单：查隐藏模块、启用隐藏功能要靠它们，
             // 车辆硬件动作另有 VehicleHardware 硬禁令兜底。
@@ -160,11 +193,7 @@ class AgentRuntime(
             // 结构化提问：模型拿不准时问用户，不是危险操作，不经过 Ask 闸。
             AskUserTool(askUserChannel),
             // 联网搜索：必应中国优先、DuckDuckGo 兜底，只读公开信息，免确认。
-            WebSearchTool(
-                provider = CompositeSearchProvider(
-                    listOf(BingChinaSearchProvider(), DuckDuckGoSearchProvider()),
-                ),
-            ),
+            webSearchTool,
             // 浏览器协作工具：开页/读正文/交互元素快照/多标签管理/人工接管/按动作分级操作。
             BrowserOpenTool(
                 navigator = { browserNavigator },
@@ -175,7 +204,7 @@ class AgentRuntime(
             BrowserActTool(),
             BrowserTabsTool(),
             BrowserHandoffTool(),
-        )
+        ) + liveHub.createSkydiveTools()
         val registry = SkillRegistry.parseAll(AssetSkillLoader(appContext).load())
         val system = ToolSystem(confirmer = toolConfirmer) { driveRestricted() }
         localTools.forEach(system::register)
@@ -228,7 +257,7 @@ class AgentRuntime(
     }
 
     suspend fun send(query: String): Flow<AgentEvent> {
-        val config = llmConfigStore.current()
+        val config = llmConfigStore.current().also { cachedLlmConfig = it }
         if (config?.isUsable != true) {
             return flow { emit(AgentEvent.Failed("未配置模型服务：请先在右侧填入 baseURL 与模型名")) }
         }
@@ -290,15 +319,70 @@ class AgentRuntime(
     // ---- 配置写入（界面用） ----
 
     /** 给设置页回填当前配置；apiKey 是用户自己的凭据，只回到他自己的输入框。 */
-    suspend fun llmConfig(): LlmConfig? = llmConfigStore.current()
+    suspend fun llmConfig(): LlmConfig? = llmConfigStore.current().also { cachedLlmConfig = it }
 
     suspend fun saveLlmConfig(baseUrl: String, model: String, apiKey: String) {
-        llmConfigStore.save(
-            LlmConfig(baseUrl = baseUrl.trim(), model = model.trim(), apiKey = apiKey.trim()),
-        )
+        val saved = LlmConfig(baseUrl = baseUrl.trim(), model = model.trim(), apiKey = apiKey.trim())
+        llmConfigStore.save(saved)
+        cachedLlmConfig = saved
         // 界面手改后「当前配置来自哪个档案」的提示失效；档案列表保留
         LlmProfileStore(appContext).saveActiveProfile(null)
         LlmStateMirror(appContext).refresh()
+    }
+
+    private fun attachLiveHubHooks(
+        systemInfoTool: SystemInfoTool,
+        vehicleBasicTool: VehicleBasicTool,
+        webSearchTool: WebSearchTool,
+    ) {
+        liveHub.attachRuntimeHooks(
+            llmProviderSource = { currentLlmProvider() },
+            isDriveRestricted = { driveRestricted() },
+            vehicleStatusProvider = { executeToolSummary(vehicleBasicTool, buildJsonObject {}) },
+            systemInfoProvider = { executeToolSummary(systemInfoTool, buildJsonObject {}) },
+            webSearchProvider = { query ->
+                executeToolSummary(webSearchTool, buildJsonObject { put("query", query) })
+            },
+            agentRunner = { task -> runAgentForVoiceBridge(task) },
+        )
+    }
+
+    private fun currentLlmProvider(): LlmProvider? {
+        val config = cachedLlmConfig ?: runCatching {
+            runBlocking(Dispatchers.IO) { llmConfigStore.current() }
+        }.getOrNull()?.also { cachedLlmConfig = it }
+        return config?.takeIf { it.isUsable }?.let { OpenAiCompatibleProvider(httpClient, it) }
+    }
+
+    private suspend fun executeToolSummary(tool: Tool, args: JsonObject): String =
+        when (val result = tool.execute(args)) {
+            is ToolResult.Ok -> result.fields.toString()
+            is ToolResult.Rejected -> result.message
+            is ToolResult.TimedOut -> "工具 ${tool.name} 执行超时（${result.timeoutMillis}ms）"
+            is ToolResult.Error -> "工具 ${tool.name} 执行失败：${result.cause}"
+        }
+
+    private suspend fun runAgentForVoiceBridge(task: String): String {
+        if (toolSystem.all.isEmpty()) {
+            refresh()
+        }
+        val streamed = StringBuilder()
+        var finalReply: String? = null
+        var failureMessage: String? = null
+        send(task).collect { event ->
+            when (event) {
+                is AgentEvent.Token -> streamed.append(event.text)
+                is AgentEvent.Completed -> finalReply = event.text
+                is AgentEvent.Failed -> failureMessage = event.message
+                else -> Unit
+            }
+        }
+        return when {
+            !finalReply.isNullOrBlank() -> finalReply!!
+            !failureMessage.isNullOrBlank() -> "执行失败：$failureMessage"
+            streamed.isNotEmpty() -> streamed.toString()
+            else -> "已完成处理"
+        }
     }
 
     suspend fun saveMcpServer(id: String, url: String) {

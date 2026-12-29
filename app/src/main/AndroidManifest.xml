@@ -11,6 +11,9 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- 语音对话：录音只进系统识别管道，应用不落盘（隐私边界见设置页文案与 mechanisms/voice-interaction.md） -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
@@ -33,6 +36,11 @@
         <intent>
             <action android:name="android.intent.action.VIEW" />
             <data android:mimeType="application/vnd.android.package-archive" />
+        </intent>
+        <!-- Car Skydive 车机应用发现：探测可启动的桌面应用 -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
         </intent>
     </queries>
 
@@ -73,10 +81,38 @@
         <service
             android:name=".service.AgentForegroundService"
             android:exported="false"
-            android:foregroundServiceType="specialUse">
+            android:foregroundServiceType="specialUse|microphone|mediaPlayback">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Vian core runtime" />
+        </service>
+
+        <!-- Car Skydive 无障碍语义树感知、手势兜底与 CJK 文本注入 -->
+        <service
+            android:name=".system.control.VianAccessibilityService"
+            android:exported="false"
+            android:label="@string/accessibility_service_label"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/vian_accessibility_config" />
+        </service>
+
+        <!-- 零界面中文输入桥接 IME：仅由本机 ADB 临时切入提交 CJK 文本并在 finally 立即还原原输入法 -->
+        <service
+            android:name=".system.control.VianAdbIme"
+            android:exported="false"
+            android:label="@string/adb_ime_label"
+            android:permission="android.permission.BIND_INPUT_METHOD">
+            <intent-filter>
+                <action android:name="android.view.InputMethod" />
+            </intent-filter>
+            <meta-data
+                android:name="android.view.im"
+                android:resource="@xml/vian_adb_ime_method" />
         </service>
 
         <!-- 升级包在缓存目录，安装器是另一个 uid，只能用 content URI 授权给它读 -->

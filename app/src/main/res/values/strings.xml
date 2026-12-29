@@ -412,4 +412,37 @@
     <string name="browser_deeplink_blocked">已拦截跳转第三方应用</string>
     <string name="browser_external_link_blocked">车载浏览器不支持拉起外部协议：%1$s</string>
     <string name="browser_fullscreen_exit">退出全屏</string>
+
+    <!-- MOSS-Live 实时语音与 Car Skydive 车机操控 -->
+    <string name="accessibility_service_label">Vian 车机无障碍辅助服务</string>
+    <string name="adb_ime_label">Vian 中文输入桥接</string>
+    <string name="notification_moss_live_active">MOSS-Live 实时全双工语音运行中（音频流正发送至已配置服务端）</string>
+    <string name="notification_skydive_active">Car Skydive 正在执行车机操作：%1$s</string>
+    <string name="settings_section_moss_live">MOSS 实时语音</string>
+    <string name="settings_section_car_control">车机控制</string>
+    <string name="home_moss_live_ready">MOSS 实时语音</string>
+    <string name="home_moss_live_entry">开启实时语音</string>
+    <string name="home_car_control_entry">车机控制</string>
+    <string name="engineer_section_live_control">车机控制与 MOSS-Live 诊断</string>
+    <string name="engineer_adb_status">本机回环 ADB</string>
+    <string name="engineer_a11y_status">无障碍服务</string>
+    <string name="engineer_overlay_status">玻璃悬浮窗权限</string>
+    <string name="engineer_ime_status">中文辅助输入法</string>
+    <string name="engineer_moss_mode">语音引擎模式</string>
+    <string name="engineer_moss_phase">MOSS-Live 会话状态</string>
+    <string name="engineer_control_probe">刷新探测</string>
+    <string name="engineer_control_bootstrap">一键自引导</string>
+    <string name="engineer_status_connected">已连接</string>
+    <string name="engineer_status_offline">离线</string>
+    <string name="engineer_status_granted">已授权</string>
+    <string name="engineer_status_denied">未授权</string>
+    <string name="engineer_status_enabled">已启用</string>
+    <string name="engineer_status_disabled">未启用</string>
+    <string name="car_control_inspect_toast">前台应用：%1$s（%2$d 个交互元素）</string>
+    <string name="car_control_inspect_empty">暂未采集到屏幕元素（通道：%1$s）</string>
+    <string name="car_control_bootstrap_done">车机控制自引导已完成（通道：%1$s）</string>
+    <string name="car_control_bootstrap_offline">本机回环 ADB 离线，已保持无障碍降级状态</string>
+    <string name="moss_live_mode_label">MOSS-Live 实时全双工</string>
+    <string name="moss_classic_mode_label">Classic 本地系统语音</string>
+    <string name="moss_live_permission_needed">需要麦克风权限才能启动 MOSS-Live 实时语音</string>
 </resources>

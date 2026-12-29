@@ -1,5 +1,6 @@
 package com.vian.agent.service
 
+import android.Manifest
 import android.app.ForegroundServiceStartNotAllowedException
 import android.app.Notification
 import android.app.NotificationChannel
@@ -8,6 +9,9 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.content.pm.ServiceInfo
+import android.os.Build
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -18,8 +22,10 @@ import com.vian.agent.core.voice.WakeWordEngine
 import com.vian.agent.core.voice.WakeWordGate
 import com.vian.agent.core.voice.WakeWordPhrases
 import com.vian.agent.data.store.VoiceSettingsStore
+import com.vian.agent.runtime.live.VianLiveHub
 import com.vian.agent.system.llm.LlmCliInstaller
 import com.vian.agent.system.llm.LlmStateMirror
+import com.vian.agent.system.overlay.SkydiveOverlayManager
 import com.vian.agent.system.voice.VoskWakeWordEngine
 import com.vian.agent.system.voice.WakeModelInstaller
 import com.vian.agent.system.voice.WakeModelState
@@ -59,13 +65,31 @@ class AgentForegroundService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val settingsStore by lazy { VoiceSettingsStore(this) }
     private val modelInstaller by lazy { WakeModelInstaller(this, scope) }
+    private val liveHub by lazy { VianLiveHub.get(applicationContext) }
+    private lateinit var overlayManager: SkydiveOverlayManager
     private var wakeWatchJob: Job? = null
+    private var liveWatchJob: Job? = null
     private var wakeEngine: WakeWordEngine? = null
     private var wakePhrases: List<String> = emptyList()
+    private var lastMossActive = false
+    private var lastSkydiveActive = false
+    private var lastSkydiveGoal: String = ""
+    private var bootstrapLaunched = false
 
     override fun onCreate() {
         super.onCreate()
         ensureNotificationChannel()
+        overlayManager = SkydiveOverlayManager(
+            context = applicationContext,
+            onStopSkydive = { liveHub.stopSkydive() },
+            onConfirmSkydive = { id, approved -> liveHub.resolveSkydiveConfirmation(id, approved) },
+            onToggleMossMute = { liveHub.toggleMossMute() },
+            onStopMossLive = { liveHub.stopMossLive() },
+        )
+        liveHub.setOverlayScreenshotHooks(
+            onBeforeScreenshot = { overlayManager.hideAnnotationsTemporarily() },
+            onAfterScreenshot = { overlayManager.restoreAnnotations() },
+        )
         Log.i(TAG, "Service created")
         // CLI 脚本与状态镜像提前就位：终端和 adb 广播依赖它们（幂等，失败不阻塞服务）
         scope.launch(Dispatchers.IO) {
@@ -84,15 +108,19 @@ class AgentForegroundService : Service() {
             Log.w(TAG, "Service restarted by system after process death")
         }
 
+        launchAutoBootstrapOnce()
+
         // 幂等：已在前台则不重复调用 startForeground，避免刷新通知造成闪烁
         if (foregroundActive) {
             Log.d(TAG, "Already in foreground, skip startForeground")
             modelInstaller.refresh()
+            watchLiveOverlayAndFgs()
             return START_STICKY
         }
 
         return if (enterForeground()) {
             watchWakeWord()
+            watchLiveOverlayAndFgs()
             START_STICKY
         } else {
             // 无法进入前台就不留半启动状态，直接退出，等下次入口重试
@@ -106,6 +134,12 @@ class AgentForegroundService : Service() {
         stopWakeWord()
         wakeWatchJob?.cancel()
         wakeWatchJob = null
+        liveWatchJob?.cancel()
+        liveWatchJob = null
+        liveHub.setOverlayScreenshotHooks(null, null)
+        if (::overlayManager.isInitialized) {
+            overlayManager.dismissAll()
+        }
         scope.cancel()
         Log.i(TAG, "Service destroyed after $startCount start command(s)")
         super.onDestroy()
@@ -192,10 +226,101 @@ class AgentForegroundService : Service() {
             .onFailure { Log.w(TAG, "唤醒后未能拉起界面（系统可能拒绝后台启动）", it) }
     }
 
+    // ---- MOSS-Live 后台保活与 Skydive 玻璃悬浮层 ----
+
+    private fun launchAutoBootstrapOnce() {
+        if (bootstrapLaunched) return
+        bootstrapLaunched = true
+        scope.launch(Dispatchers.IO) {
+            runCatching { liveHub.bootstrapCarControl() }
+                .onFailure { Log.w(TAG, "Car control auto-bootstrap skipped", it) }
+        }
+    }
+
+    private fun watchLiveOverlayAndFgs() {
+        if (liveWatchJob != null) return
+        liveWatchJob = scope.launch {
+            combine(
+                liveHub.skydiveController.hudState,
+                liveHub.mossSession.state,
+            ) { skydiveState, mossState ->
+                skydiveState to mossState
+            }.collect { (skydiveState, mossState) ->
+                if (::overlayManager.isInitialized) {
+                    overlayManager.updateState(skydiveState, mossState)
+                }
+                val mossActive = mossState.isSessionActive
+                val skydiveActive = skydiveState.phase.isActive
+                val skydiveGoal = skydiveState.goal.ifBlank { skydiveState.statusText }
+                val fgsChanged = mossActive != lastMossActive
+                val notifChanged = fgsChanged ||
+                    skydiveActive != lastSkydiveActive ||
+                    (skydiveActive && skydiveGoal != lastSkydiveGoal)
+                lastMossActive = mossActive
+                lastSkydiveActive = skydiveActive
+                lastSkydiveGoal = skydiveGoal
+                if (foregroundActive && notifChanged) {
+                    if (fgsChanged && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                        applyForeground(createNotification(), promoteForLiveVoice = mossActive)
+                    } else {
+                        refreshNotification()
+                    }
+                }
+            }
+        }
+    }
+
     /** 进入前台，成功返回 true。失败只记录不抛出，由调用方决定退出。 */
-    private fun enterForeground(): Boolean {
+    private fun enterForeground(): Boolean =
+        applyForeground(createNotification(), promoteForLiveVoice = false)
+
+    private fun applyForeground(notification: Notification, promoteForLiveVoice: Boolean): Boolean {
+        val hasMicPermission = ContextCompat.checkSelfPermission(
+            this,
+            Manifest.permission.RECORD_AUDIO,
+        ) == PackageManager.PERMISSION_GRANTED
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            val baseType = ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+            val desiredType = if (promoteForLiveVoice && hasMicPermission) {
+                baseType or
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE or
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+            } else {
+                baseType
+            }
+            return try {
+                startForeground(NOTIFICATION_ID, notification, desiredType)
+                foregroundActive = true
+                Log.i(TAG, "Entered foreground (types=$desiredType)")
+                true
+            } catch (exception: ForegroundServiceStartNotAllowedException) {
+                if (desiredType != baseType) {
+                    Log.w(TAG, "Microphone FGS promotion rejected, falling back to specialUse", exception)
+                    runCatching {
+                        startForeground(NOTIFICATION_ID, notification, baseType)
+                        foregroundActive = true
+                        true
+                    }.getOrDefault(false)
+                } else {
+                    Log.w(TAG, "Foreground start not allowed by system", exception)
+                    false
+                }
+            } catch (exception: Exception) {
+                if (desiredType != baseType) {
+                    Log.w(TAG, "Microphone FGS promotion failed, falling back to specialUse", exception)
+                    runCatching {
+                        startForeground(NOTIFICATION_ID, notification, baseType)
+                        foregroundActive = true
+                        true
+                    }.getOrDefault(false)
+                } else {
+                    Log.e(TAG, "Unexpected failure entering foreground", exception)
+                    false
+                }
+            }
+        }
         return try {
-            startForeground(NOTIFICATION_ID, createNotification())
+            startForeground(NOTIFICATION_ID, notification)
             foregroundActive = true
             Log.i(TAG, "Entered foreground")
             true
@@ -218,11 +343,16 @@ class AgentForegroundService : Service() {
             },
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        // 常驻麦克风必须在通知里说清楚在听什么，不能只写"运行中"
-        val contentText = if (wakeEngine != null) {
-            getString(R.string.notification_wake_listening, WakeWordPhrases.displayOf(wakePhrases))
-        } else {
-            getString(R.string.service_running)
+        // 常驻麦克风 / 实时语音 / Skydive 必须在通知里说清楚正在干什么，不能只写"运行中"
+        val contentText = when {
+            lastMossActive -> getString(R.string.notification_moss_live_active)
+            lastSkydiveActive -> getString(
+                R.string.notification_skydive_active,
+                lastSkydiveGoal.ifBlank { "Car Skydive" },
+            )
+            wakeEngine != null ->
+                getString(R.string.notification_wake_listening, WakeWordPhrases.displayOf(wakePhrases))
+            else -> getString(R.string.service_running)
         }
 
         return NotificationCompat.Builder(this, CHANNEL_ID)

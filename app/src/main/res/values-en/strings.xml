@@ -373,4 +373,37 @@
     <string name="browser_deeplink_blocked">Blocked external app launch</string>
     <string name="browser_external_link_blocked">External scheme not supported: %1$s</string>
     <string name="browser_fullscreen_exit">Exit fullscreen</string>
+
+    <!-- MOSS-Live Realtime Voice & Car Skydive -->
+    <string name="accessibility_service_label">Vian Car Accessibility Service</string>
+    <string name="adb_ime_label">Vian CJK Input Bridge</string>
+    <string name="notification_moss_live_active">MOSS-Live realtime voice active (streaming mic audio to configured server)</string>
+    <string name="notification_skydive_active">Car Skydive active: %1$s</string>
+    <string name="settings_section_moss_live">MOSS-Live</string>
+    <string name="settings_section_car_control">Car Control</string>
+    <string name="home_moss_live_ready">MOSS-Live</string>
+    <string name="home_moss_live_entry">Start Live Voice</string>
+    <string name="home_car_control_entry">Car Control</string>
+    <string name="engineer_section_live_control">Car Control &amp; MOSS-Live Diagnostics</string>
+    <string name="engineer_adb_status">Loopback ADB</string>
+    <string name="engineer_a11y_status">Accessibility Service</string>
+    <string name="engineer_overlay_status">Glass Overlay Permission</string>
+    <string name="engineer_ime_status">CJK Helper IME</string>
+    <string name="engineer_moss_mode">Voice Engine Mode</string>
+    <string name="engineer_moss_phase">MOSS-Live Session</string>
+    <string name="engineer_control_probe">Probe</string>
+    <string name="engineer_control_bootstrap">Bootstrap</string>
+    <string name="engineer_status_connected">Connected</string>
+    <string name="engineer_status_offline">Offline</string>
+    <string name="engineer_status_granted">Granted</string>
+    <string name="engineer_status_denied">Denied</string>
+    <string name="engineer_status_enabled">Enabled</string>
+    <string name="engineer_status_disabled">Disabled</string>
+    <string name="car_control_inspect_toast">Foreground: %1$s (%2$d elements)</string>
+    <string name="car_control_inspect_empty">No screen elements captured (backend: %1$s)</string>
+    <string name="car_control_bootstrap_done">Car control bootstrap complete (%1$s)</string>
+    <string name="car_control_bootstrap_offline">Loopback ADB offline; using accessibility fallback</string>
+    <string name="moss_live_mode_label">MOSS-Live Realtime</string>
+    <string name="moss_classic_mode_label">Classic System Voice</string>
+    <string name="moss_live_permission_needed">Microphone permission is required for MOSS-Live voice</string>
 </resources>

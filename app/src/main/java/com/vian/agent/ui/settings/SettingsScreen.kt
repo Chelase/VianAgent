@@ -26,6 +26,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -44,11 +45,20 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.vian.agent.R
+import com.vian.agent.core.control.ControlBackendMode
+import com.vian.agent.core.control.ControlBackendStatus
+import com.vian.agent.core.control.LocalAdbClient
+import com.vian.agent.core.moss.MossLiveConfig
+import com.vian.agent.core.moss.MossLiveUiState
+import com.vian.agent.core.moss.MossVoiceItem
+import com.vian.agent.core.moss.VoiceEngineMode
+import com.vian.agent.core.skydive.SkydiveHudState
 import com.vian.agent.core.tools.mcp.McpServerConfig
 import com.vian.agent.core.update.InstallGate
 import com.vian.agent.core.update.UpdateFailure
 import com.vian.agent.core.update.UpdateOutcome
 import com.vian.agent.core.voice.WakeVariant
+import com.vian.agent.data.store.MossSettingsSnapshot
 import com.vian.agent.data.store.VoiceSettings
 import com.vian.agent.system.voice.WakeModelState
 import com.vian.agent.ui.browser.BrowserIcons
@@ -68,6 +78,8 @@ private enum class Section(@param:StringRes val label: Int) {
     Model(R.string.settings_section_model),
     Mcp(R.string.settings_section_mcp),
     Voice(R.string.settings_section_voice),
+    MossLive(R.string.settings_section_moss_live),
+    CarControl(R.string.settings_section_car_control),
     General(R.string.settings_general),
 }
 
@@ -107,8 +119,52 @@ fun SettingsScreen(
     speechInputAvailable: Boolean = true,
     speechOutputAvailable: Boolean = true,
     draft: SettingsDraft = remember { SettingsDraft() },
+    requestedSection: String? = null,
+    onRequestedSectionConsumed: () -> Unit = {},
+    mossSettings: MossSettingsSnapshot = MossSettingsSnapshot(),
+    mossState: MossLiveUiState = MossLiveUiState(),
+    mossVoices: List<MossVoiceItem> = emptyList(),
+    mossLoadingVoices: Boolean = false,
+    mossVoicesError: String? = null,
+    onMossModeChange: (VoiceEngineMode) -> Unit = {},
+    onSaveMossConfig: (MossLiveConfig) -> Unit = {},
+    onFetchMossVoices: (apiKey: String, voicesUrl: String) -> Unit = { _, _ -> },
+    onStartMossTestSession: () -> Unit = {},
+    onStopMossSession: () -> Unit = {},
+    controlStatus: ControlBackendStatus = ControlBackendStatus(
+        mode = ControlBackendMode.UNAVAILABLE,
+        adbConnected = false,
+    ),
+    canDrawOverlay: Boolean = false,
+    skydiveHudState: SkydiveHudState = SkydiveHudState(),
+    adbHost: String = LocalAdbClient.DEFAULT_HOST,
+    adbPort: Int = LocalAdbClient.DEFAULT_PORT,
+    visionFallback: Boolean = true,
+    onBootstrapCarControl: () -> Unit = {},
+    onRefreshCarControlStatus: () -> Unit = {},
+    onUpdateAdbEndpoint: (String, Int) -> Unit = { _, _ -> },
+    onToggleVisionFallback: (Boolean) -> Unit = {},
+    onQuickInspectScreen: () -> Unit = {},
+    onQuickSkydiveDemo: (String) -> Unit = {},
+    onStopSkydive: () -> Unit = {},
 ) {
     var selected by rememberSaveable { mutableStateOf(Section.Model) }
+    LaunchedEffect(requestedSection) {
+        when (requestedSection) {
+            "moss_live" -> {
+                selected = Section.MossLive
+                onRequestedSectionConsumed()
+            }
+            "car_control" -> {
+                selected = Section.CarControl
+                onRequestedSectionConsumed()
+            }
+            "voice" -> {
+                selected = Section.Voice
+                onRequestedSectionConsumed()
+            }
+        }
+    }
     val scrollPositions = rememberSaveableStateHolder()
     val colors = MaterialTheme.colorScheme
     Column(
@@ -181,6 +237,33 @@ fun SettingsScreen(
                                     draft, voiceSettings, wakeModelState, speechInputAvailable, speechOutputAvailable,
                                     onToggleTts, onToggleContinuous, onToggleBargeIn, onToggleWake,
                                     onSaveAgentName, onToggleWakeVariant, onDownloadWakeModel,
+                                )
+                                Section.MossLive -> MossLiveForm(
+                                    settings = mossSettings,
+                                    mossState = mossState,
+                                    voices = mossVoices,
+                                    loadingVoices = mossLoadingVoices,
+                                    voicesError = mossVoicesError,
+                                    onModeChange = onMossModeChange,
+                                    onSaveConfig = onSaveMossConfig,
+                                    onFetchVoices = onFetchMossVoices,
+                                    onStartTestSession = onStartMossTestSession,
+                                    onStopSession = onStopMossSession,
+                                )
+                                Section.CarControl -> CarControlForm(
+                                    status = controlStatus,
+                                    canDrawOverlay = canDrawOverlay,
+                                    skydiveHudState = skydiveHudState,
+                                    adbHost = adbHost,
+                                    adbPort = adbPort,
+                                    visionFallback = visionFallback,
+                                    onBootstrap = onBootstrapCarControl,
+                                    onRefreshStatus = onRefreshCarControlStatus,
+                                    onUpdateAdbEndpoint = onUpdateAdbEndpoint,
+                                    onToggleVisionFallback = onToggleVisionFallback,
+                                    onQuickInspect = onQuickInspectScreen,
+                                    onQuickDemo = onQuickSkydiveDemo,
+                                    onStopSkydive = onStopSkydive,
                                 )
                                 Section.General -> {
                                     Preference(

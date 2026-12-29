@@ -41,6 +41,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.dp
 import com.vian.agent.R
+import com.vian.agent.core.moss.MossLiveUiState
+import com.vian.agent.core.skydive.SkydiveHudState
+import com.vian.agent.core.skydive.SkydivePhase
 import com.vian.agent.core.web.UrlExtractor
 import com.vian.agent.runtime.RuntimeStatus
 import com.vian.agent.ui.browser.BrowserIcons
@@ -48,6 +51,8 @@ import com.vian.agent.ui.components.VianBrandBadge
 import com.vian.agent.ui.components.VianRowDivider
 import com.vian.agent.ui.components.VianStatusDot
 import com.vian.agent.ui.components.VianStatusTone
+import com.vian.agent.ui.live.MossLiveStatusStrip
+import com.vian.agent.ui.live.SkydiveInAppBanner
 import com.vian.agent.ui.theme.*
 import com.vian.agent.ui.voice.VoiceMicButton
 import com.vian.agent.ui.voice.VoicePhase
@@ -73,6 +78,18 @@ fun ChatScreen(
     onVoiceToggle: () -> Unit,
     onOpenLink: (String) -> Unit = {},
     onClearSession: (() -> Unit)? = null,
+    showMossStrip: Boolean = false,
+    mossState: MossLiveUiState = MossLiveUiState(),
+    mossConfigured: Boolean = false,
+    onMossConnect: () -> Unit = {},
+    onMossDisconnect: () -> Unit = {},
+    onMossToggleMute: () -> Unit = {},
+    onMossInterrupt: () -> Unit = {},
+    onOpenMossSettings: () -> Unit = onOpenSettings,
+    skydiveHudState: SkydiveHudState = SkydiveHudState(),
+    onStopSkydive: () -> Unit = {},
+    onConfirmSkydive: (String, Boolean) -> Unit = { _, _ -> },
+    onSteerSkydive: ((String) -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     BoxWithConstraints(
@@ -107,6 +124,27 @@ fun ChatScreen(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center,
                 ) {
+                    if (skydiveHudState.phase != SkydivePhase.IDLE) {
+                        SkydiveInAppBanner(
+                            hudState = skydiveHudState,
+                            onStop = onStopSkydive,
+                            onConfirm = onConfirmSkydive,
+                            onSteer = onSteerSkydive,
+                            modifier = Modifier.padding(bottom = VianSpacing.sm),
+                        )
+                    }
+                    if (showMossStrip && !compact) {
+                        MossLiveStatusStrip(
+                            mossState = mossState,
+                            configured = mossConfigured,
+                            onConnect = onMossConnect,
+                            onDisconnect = onMossDisconnect,
+                            onToggleMute = onMossToggleMute,
+                            onInterrupt = onMossInterrupt,
+                            onOpenSettings = onOpenMossSettings,
+                            modifier = Modifier.padding(bottom = VianSpacing.sm),
+                        )
+                    }
                     if (entries.isNotEmpty()) {
                         Messages(
                             entries = entries,

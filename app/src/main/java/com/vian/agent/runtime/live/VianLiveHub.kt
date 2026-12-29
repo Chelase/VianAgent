@@ -1,0 +1,349 @@
+package com.vian.agent.runtime.live
+
+import android.content.Context
+import com.vian.agent.core.control.BootstrapResult
+import com.vian.agent.core.control.ControlBackendMode
+import com.vian.agent.core.control.ControlBackendStatus
+import com.vian.agent.core.llm.LlmProvider
+import com.vian.agent.core.moss.MossLiveConfig
+import com.vian.agent.core.moss.MossLiveSession
+import com.vian.agent.core.moss.MossSessionPhase
+import com.vian.agent.core.skydive.SkydiveBounds
+import com.vian.agent.core.skydive.SkydiveConfig
+import com.vian.agent.core.skydive.SkydiveController
+import com.vian.agent.core.skydive.SkydiveMilestone
+import com.vian.agent.core.skydive.SkydiveMilestoneType
+import com.vian.agent.core.tools.Tool
+import com.vian.agent.core.tools.skydive.CarAppLaunchTool
+import com.vian.agent.core.tools.skydive.CarMediaControlTool
+import com.vian.agent.core.tools.skydive.CarSkydiveDoTool
+import com.vian.agent.core.tools.skydive.CarSkydiveInspectTool
+import com.vian.agent.data.store.MossSettingsStore
+import com.vian.agent.runtime.control.CarControlSkydiveAdapter
+import com.vian.agent.runtime.moss.VianMossToolBridge
+import com.vian.agent.system.control.CompositeCarControlBackend
+import com.vian.agent.system.moss.MossAudioCoordinator
+import com.vian.agent.system.moss.MossVoiceCatalogClient
+import com.vian.agent.system.moss.OkHttpMossTransport
+import com.vian.agent.system.moss.PcmAudioCapturer
+import com.vian.agent.system.moss.PcmAudioPlayer
+import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import okhttp3.OkHttpClient
+
+/**
+ * 进程级实时语音（MOSS-Live 1.1）与 Car Skydive 协同枢纽。
+ *
+ * 生命周期跨越 `MainActivity` 与 `AgentForegroundService`，保证：
+ * - 当 Skydive 切到高德导航 / QQ 音乐等其他车机应用时，MOSS-Live 全双工通话与悬浮控制保持存活；
+ * - 聊天 `AgentEngine` 工具、MOSS-Live 语音工具与悬浮 Glass Overlay 共享同一套 `SkydiveController` 与状态流；
+ * - 通过 [attachRuntimeHooks] 解耦装配，避免 `AgentRuntime` / `MainActivity` / Overlay 之间的循环依赖。
+ */
+class VianLiveHub private constructor(context: Context) {
+
+    private val appContext: Context = context.applicationContext
+    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val httpClient: OkHttpClient = OkHttpClient()
+    private val milestoneSeq = AtomicInteger(0)
+
+    // 可按模块独立挂载的运行时回调（仅覆盖传入的非空项）
+    @Volatile
+    private var llmProviderSourceHook: () -> LlmProvider? = { null }
+
+    @Volatile
+    private var isDriveRestrictedHook: () -> Boolean = { false }
+
+    @Volatile
+    private var vehicleStatusHook: suspend () -> String = { "当前未接入车辆状态读取器" }
+
+    @Volatile
+    private var systemInfoHook: suspend () -> String = { "当前未接入系统信息读取器" }
+
+    @Volatile
+    private var webSearchHook: suspend (String) -> String = { "当前未配置联网搜索工具" }
+
+    @Volatile
+    private var agentRunnerHook: suspend (String) -> String = { "当前未接入 Vian 综合引擎" }
+
+    @Volatile
+    private var uiCommandHook: suspend (String) -> String = { cmd -> "当前界面未挂载控制回调($cmd)" }
+
+    @Volatile
+    private var beforeScreenshotHook: (suspend () -> Unit)? = null
+
+    @Volatile
+    private var afterScreenshotHook: (suspend () -> Unit)? = null
+
+    @Volatile
+    private var sessionRef: MossLiveSession? = null
+
+    private val _visionFallbackEnabled = MutableStateFlow(true)
+    val visionFallbackEnabled: StateFlow<Boolean> = _visionFallbackEnabled.asStateFlow()
+
+    private val _controlStatus = MutableStateFlow(
+        ControlBackendStatus(
+            mode = ControlBackendMode.UNAVAILABLE,
+            adbConnected = false,
+            detail = "尚未探测车机控制通道",
+        ),
+    )
+    val controlStatus: StateFlow<ControlBackendStatus> = _controlStatus.asStateFlow()
+
+    val carControlBackend: CompositeCarControlBackend = CompositeCarControlBackend(appContext)
+
+    val skydiveDevicePort: CarControlSkydiveAdapter = CarControlSkydiveAdapter(
+        backend = carControlBackend,
+        onBeforeScreenshot = { beforeScreenshotHook?.invoke() },
+        onAfterScreenshot = { afterScreenshotHook?.invoke() },
+        allowScreenshots = { _visionFallbackEnabled.value },
+        safeViewportProvider = { width, height -> defaultSafeViewport(width, height) },
+    )
+
+    val skydiveController: SkydiveController = SkydiveController(
+        llmProviderSource = { llmProviderSourceHook() },
+        devicePort = skydiveDevicePort,
+        config = SkydiveConfig(),
+        scope = scope,
+    )
+
+    val mossSettingsStore: MossSettingsStore = MossSettingsStore(appContext)
+
+    val mossVoiceCatalog: MossVoiceCatalogClient = MossVoiceCatalogClient(httpClient)
+
+    val toolBridge: VianMossToolBridge = VianMossToolBridge(
+        skydiveController = skydiveController,
+        devicePort = skydiveDevicePort,
+        isDriveRestricted = { isDriveRestrictedHook() },
+        vehicleStatusProvider = { vehicleStatusHook() },
+        systemInfoProvider = { systemInfoHook() },
+        webSearchProvider = { query -> webSearchHook(query) },
+        agentRunner = { task -> agentRunnerHook(task) },
+        uiCommandHandler = { cmd -> uiCommandHook(cmd) },
+        onSendScreenImage = { caption, jpegBase64 ->
+            sessionRef?.sendImageMessage(text = caption, jpegBase64 = jpegBase64)
+        },
+    )
+
+    val mossSession: MossLiveSession = MossLiveSession(
+        scope = scope,
+        transport = OkHttpMossTransport(httpClient),
+        capturer = PcmAudioCapturer(appContext),
+        player = PcmAudioPlayer(),
+        focusController = MossAudioCoordinator(appContext),
+        toolExecutor = toolBridge,
+    )
+
+    init {
+        sessionRef = mossSession
+        observeSkydiveMilestonesForMoss()
+    }
+
+    /**
+     * 挂载/更新外部运行时能力回调；传 null 的参数保持既有回调不变，支持
+     * `AgentRuntime`、`MainActivity` 与 `SkydiveOverlayManager` 各自独立注册。
+     */
+    fun attachRuntimeHooks(
+        llmProviderSource: (() -> LlmProvider?)? = null,
+        isDriveRestricted: (() -> Boolean)? = null,
+        vehicleStatusProvider: (suspend () -> String)? = null,
+        systemInfoProvider: (suspend () -> String)? = null,
+        webSearchProvider: (suspend (String) -> String)? = null,
+        agentRunner: (suspend (String) -> String)? = null,
+        uiCommandHandler: (suspend (String) -> String)? = null,
+        onBeforeScreenshot: (suspend () -> Unit)? = null,
+        onAfterScreenshot: (suspend () -> Unit)? = null,
+    ) {
+        if (llmProviderSource != null) llmProviderSourceHook = llmProviderSource
+        if (isDriveRestricted != null) isDriveRestrictedHook = isDriveRestricted
+        if (vehicleStatusProvider != null) vehicleStatusHook = vehicleStatusProvider
+        if (systemInfoProvider != null) systemInfoHook = systemInfoProvider
+        if (webSearchProvider != null) webSearchHook = webSearchProvider
+        if (agentRunner != null) agentRunnerHook = agentRunner
+        if (uiCommandHandler != null) uiCommandHook = uiCommandHandler
+        if (onBeforeScreenshot != null) beforeScreenshotHook = onBeforeScreenshot
+        if (onAfterScreenshot != null) afterScreenshotHook = onAfterScreenshot
+    }
+
+    /** 显式设置或解绑截屏前后的悬浮标注隐藏/恢复钩子（传 null 即解绑）。 */
+    fun setOverlayScreenshotHooks(
+        onBeforeScreenshot: (suspend () -> Unit)?,
+        onAfterScreenshot: (suspend () -> Unit)?,
+    ) {
+        beforeScreenshotHook = onBeforeScreenshot
+        afterScreenshotHook = onAfterScreenshot
+    }
+
+    fun setVisionFallbackEnabled(enabled: Boolean) {
+        _visionFallbackEnabled.value = enabled
+    }
+
+    suspend fun updateAdbEndpoint(host: String, port: Int): ControlBackendStatus {
+        carControlBackend.adbBackend.updateEndpoint(host, port)
+        return refreshControlStatus()
+    }
+
+    suspend fun refreshControlStatus(): ControlBackendStatus {
+        val status = carControlBackend.status()
+        _controlStatus.value = status
+        return status
+    }
+
+    suspend fun bootstrapCarControl(): BootstrapResult {
+        val result = carControlBackend.bootstrap()
+        refreshControlStatus()
+        return result
+    }
+
+    /** 按最新持久化配置（或指定覆盖配置）启动 MOSS-Live 实时语音会话。 */
+    fun startMossLive(overrideConfig: MossLiveConfig? = null) {
+        val raw = overrideConfig ?: mossSettingsStore.settings.value.config
+        val effective = applyCarDefaults(raw)
+        mossSession.connect(effective)
+    }
+
+    /** 异步优雅挂断当前 MOSS-Live 实时语音会话。 */
+    fun stopMossLive() {
+        scope.launch {
+            mossSession.disconnect()
+        }
+    }
+
+    suspend fun stopMossLiveAndWait() {
+        mossSession.disconnect()
+    }
+
+    fun toggleMossMute() {
+        val nextMuted = !mossSession.state.value.isMuted
+        mossSession.setMuted(nextMuted)
+    }
+
+    fun cancelMossResponse() {
+        mossSession.cancelResponse()
+    }
+
+    fun startSkydive(goal: String, appHint: String? = null): String =
+        skydiveController.startTaskAsync(
+            goal = goal,
+            appHint = appHint,
+            isDriveRestricted = isDriveRestrictedHook(),
+        )
+
+    fun steerSkydive(instruction: String): Boolean = skydiveController.steer(instruction)
+
+    fun stopSkydive(reason: String = "用户已停止操作"): Boolean = skydiveController.stop(reason)
+
+    fun resolveSkydiveConfirmation(requestId: String, approved: Boolean): Boolean =
+        skydiveController.resolveConfirmation(requestId, approved)
+
+    /** 产出全部 4 个 Car Skydive 工具，供 `AgentRuntime.refresh()` 一键注册到 `ToolSystem`。 */
+    fun createSkydiveTools(): List<Tool> = listOf(
+        CarSkydiveDoTool(
+            controller = skydiveController,
+            isDriveRestricted = { isDriveRestrictedHook() },
+        ),
+        CarSkydiveInspectTool(devicePort = skydiveDevicePort),
+        CarAppLaunchTool(
+            devicePort = skydiveDevicePort,
+            isDriveRestricted = { isDriveRestrictedHook() },
+        ),
+        CarMediaControlTool(
+            devicePort = skydiveDevicePort,
+            isDriveRestricted = { isDriveRestrictedHook() },
+        ),
+    )
+
+    private fun observeSkydiveMilestonesForMoss() {
+        scope.launch {
+            skydiveController.milestones.collect { milestone ->
+                forwardMilestoneToMoss(milestone)
+            }
+        }
+    }
+
+    private fun forwardMilestoneToMoss(milestone: SkydiveMilestone) {
+        if (mossSession.state.value.phase != MossSessionPhase.READY) return
+        val spokenSummary = when (milestone.type) {
+            SkydiveMilestoneType.CONFIRM_REQUIRED ->
+                "车机操控需要车主手动触屏确认：${milestone.summary}（原因：${milestone.detail.ifBlank { "敏感操作" }}）"
+
+            SkydiveMilestoneType.ASK_USER ->
+                "车机操控需要车主做决定：${milestone.summary}"
+
+            SkydiveMilestoneType.COMPLETED ->
+                "车机操控已完成：${milestone.summary}"
+
+            SkydiveMilestoneType.STOPPED ->
+                "车机操控已停止：${milestone.summary}"
+
+            SkydiveMilestoneType.FAILED ->
+                "车机操控未能完成：${milestone.summary}"
+
+            SkydiveMilestoneType.STARTED,
+            SkydiveMilestoneType.PROGRESS,
+            SkydiveMilestoneType.STEERED,
+            -> return
+        }
+        val bgId = "bg_sky_${milestoneSeq.incrementAndGet()}"
+        mossSession.injectBackgroundMilestone(
+            id = bgId,
+            summary = spokenSummary,
+        )
+    }
+
+    private fun applyCarDefaults(config: MossLiveConfig): MossLiveConfig {
+        val personaName = config.personaName.trim().ifEmpty { DEFAULT_CAR_PERSONA_NAME }
+        val personaPrompt = config.personaPrompt.trim().ifEmpty { DEFAULT_CAR_PERSONA_PROMPT }
+        val instructions = when {
+            config.instructions.isBlank() || config.instructions == MossLiveConfig.DEFAULT_INSTRUCTIONS ->
+                DEFAULT_CAR_INSTRUCTIONS
+
+            else -> config.instructions
+        }
+        return config.copy(
+            personaName = personaName,
+            personaPrompt = personaPrompt,
+            instructions = instructions,
+        )
+    }
+
+    private fun defaultSafeViewport(width: Int, height: Int): SkydiveBounds? =
+        if (width == 1920 && height == 1080) {
+            // 实测 SGMW LingOS 1920x1080 车机常驻栏：顶 80px、左 88px、底 88px
+            SkydiveBounds(left = 88, top = 80, right = 1920, bottom = 992)
+        } else {
+            null
+        }
+
+    companion object {
+        const val DEFAULT_CAR_PERSONA_NAME = "维安"
+
+        const val DEFAULT_CAR_PERSONA_PROMPT =
+            "你是车载实时智能语音副驾“维安”，运行在车机中控屏上。说话简洁、自然、沉稳，像一位贴心可靠的副驾驶。"
+
+        const val DEFAULT_CAR_INSTRUCTIONS =
+            "你正在车内与驾驶员实时语音对话，回答必须简短口语化（通常一两句话），绝不念长列表或符号。" +
+                "操控车机应用时优先用最快通道：单纯打开应用用 car_launch_app，播放/切歌/音量用 car_media_control，" +
+                "需要打开应用并完成搜索、点歌、发起导航等多步屏幕操作时调用 car_skydive_do。" +
+                "若任务执行中车主补充新要求，立即调用 car_skydive_steer 纠偏；" +
+                "车主说“停”“算了”“别点了”时立刻调用 car_skydive_stop 立即中止。" +
+                "车主询问屏幕上显示内容时调用 car_skydive_inspect(attach_screenshot=true)。" +
+                "安全红线：凡是涉及付款、发消息、拨打电话、删除数据或修改车辆关键设置，必须提醒车主在车机屏幕上手动点击确认；" +
+                "严禁假装语音口头说“好的”就能替车主确认，驾驶中敏感操作一律提醒停车后再试。"
+
+        @Volatile
+        private var instance: VianLiveHub? = null
+
+        fun get(context: Context): VianLiveHub {
+            instance?.let { return it }
+            return synchronized(this) {
+                instance ?: VianLiveHub(context.applicationContext).also { instance = it }
+            }
+        }
+    }
+}

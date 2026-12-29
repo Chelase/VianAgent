@@ -42,6 +42,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.vian.agent.R
+import com.vian.agent.core.moss.MossLiveUiState
+import com.vian.agent.core.skydive.SkydiveHudState
+import com.vian.agent.core.skydive.SkydivePhase
 import com.vian.agent.data.store.DEFAULT_AGENT_NAME
 import com.vian.agent.system.NetworkTransport
 import com.vian.agent.system.SystemInfo
@@ -53,6 +56,8 @@ import com.vian.agent.ui.components.VianLabels
 import com.vian.agent.ui.components.VianSecondaryButton
 import com.vian.agent.ui.components.VianStatusDot
 import com.vian.agent.ui.components.VianStatusTone
+import com.vian.agent.ui.live.MossLiveStatusStrip
+import com.vian.agent.ui.live.SkydiveInAppBanner
 import com.vian.agent.ui.state.rememberSystemSnapshot
 import com.vian.agent.ui.theme.VianSizing
 import com.vian.agent.ui.theme.VianSpacing
@@ -74,6 +79,18 @@ fun HomeScreen(
     onVehiclePermissionClick: (() -> Unit)? = null,
     provider: SystemInfoProvider? = null,
     voiceState: VoiceUiState = VoiceUiState(),
+    mossLiveMode: Boolean = false,
+    mossConfigured: Boolean = false,
+    mossState: MossLiveUiState = MossLiveUiState(),
+    skydiveHudState: SkydiveHudState = SkydiveHudState(),
+    onMossConnect: () -> Unit = {},
+    onMossDisconnect: () -> Unit = {},
+    onMossToggleMute: () -> Unit = {},
+    onMossInterrupt: () -> Unit = {},
+    onOpenMossSettings: (() -> Unit)? = null,
+    onOpenCarControlSettings: (() -> Unit)? = null,
+    onStopSkydive: () -> Unit = {},
+    onConfirmSkydive: (String, Boolean) -> Unit = { _, _ -> },
 ) {
     val info = provider?.let { rememberSystemSnapshot(it, systemInfo) } ?: systemInfo
     val canRequestMic = voiceState.needsPermission && !driveRestricted
@@ -167,6 +184,43 @@ fun HomeScreen(
                     text = stringResource(R.string.vehicle_permission_action),
                     onClick = onVehiclePermissionClick,
                 )
+            }
+            if (skydiveHudState.phase != SkydivePhase.IDLE) {
+                SkydiveInAppBanner(
+                    hudState = skydiveHudState,
+                    onStop = onStopSkydive,
+                    onConfirm = onConfirmSkydive,
+                )
+            }
+            if (!driveRestricted && (mossLiveMode || mossState.isSessionActive)) {
+                MossLiveStatusStrip(
+                    mossState = mossState,
+                    configured = mossConfigured,
+                    onConnect = onMossConnect,
+                    onDisconnect = onMossDisconnect,
+                    onToggleMute = onMossToggleMute,
+                    onInterrupt = onMossInterrupt,
+                    onOpenSettings = { onOpenMossSettings?.invoke() },
+                )
+            } else if (!driveRestricted && (onOpenMossSettings != null || onOpenCarControlSettings != null)) {
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(VianSpacing.md, Alignment.CenterHorizontally),
+                    verticalArrangement = Arrangement.spacedBy(VianSpacing.sm),
+                ) {
+                    if (onOpenMossSettings != null) {
+                        VianSecondaryButton(
+                            text = stringResource(R.string.home_moss_live_ready),
+                            onClick = onOpenMossSettings,
+                        )
+                    }
+                    if (onOpenCarControlSettings != null) {
+                        VianSecondaryButton(
+                            text = stringResource(R.string.home_car_control_entry),
+                            onClick = onOpenCarControlSettings,
+                        )
+                    }
+                }
             }
         }
     }

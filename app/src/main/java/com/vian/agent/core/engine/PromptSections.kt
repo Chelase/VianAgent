@@ -63,6 +63,20 @@ object PromptSections {
         },
     )
 
+    val skydive = PromptSection(
+        name = "skydive",
+        order = 45,
+        stable = true,
+        render = {
+            """
+            |车机跨应用操控（Vian Car Skydive）：
+            |- 优先走最快的 Layer-0 直达工具：单纯打开车机应用或导航/音乐/空调界面先调 car_launch_app；切歌、暂停、音量调节先调 car_media_control。
+            |- 查看当前车机前台应用与屏幕元素调 car_skydive_inspect；需要打开应用并完成多步搜索、点歌、发起导航等屏幕操作时调 car_skydive_do。
+            |- 严禁通过 shell_exec 尝试绕过 VehicleHardware 车辆硬件禁令；敏感操作（拨号、发消息、支付、删除等）由系统触控确认闸把关，驾驶中一律提示停车后重试。
+            """.trimMargin()
+        },
+    )
+
     val rules = PromptSection(
         name = "rules",
         order = 50,
@@ -87,5 +101,5 @@ object PromptSections {
         },
     )
 
-    fun defaults(): List<PromptSection> = listOf(persona, environment, capabilities, cli, rules)
+    fun defaults(): List<PromptSection> = listOf(persona, environment, capabilities, cli, skydive, rules)
 }

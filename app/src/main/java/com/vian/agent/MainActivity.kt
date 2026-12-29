@@ -6,6 +6,7 @@ import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
+import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -27,7 +28,18 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.vian.agent.runtime.AgentRuntime
 import com.vian.agent.runtime.RuntimeStatus
+import com.vian.agent.runtime.live.VianLiveHub
+import com.vian.agent.core.control.ControlBackendStatus
+import com.vian.agent.core.moss.MossLiveUiState
+import com.vian.agent.core.moss.MossSessionPhase
+import com.vian.agent.core.moss.MossTranscriptRole
+import com.vian.agent.core.moss.MossVoiceItem
+import com.vian.agent.core.moss.VoiceEngineMode
+import com.vian.agent.core.moss.kCuratedMossVoices
+import com.vian.agent.core.skydive.SkydiveHudState
 import com.vian.agent.core.tools.AskUserAnswer
+import com.vian.agent.data.store.MossSettingsSnapshot
+import com.vian.agent.system.moss.MossVoiceCatalogResult
 import com.vian.agent.ui.chat.AskUserDialog
 import com.vian.agent.ui.chat.ChatEntry
 import com.vian.agent.ui.chat.ChatScreen
@@ -40,6 +52,7 @@ import com.vian.agent.ui.settings.SettingsDraft
 import com.vian.agent.ui.settings.SettingsScreen
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
@@ -90,6 +103,7 @@ import com.vian.agent.ui.theme.VianAgentTheme
 import com.vian.agent.ui.voice.DriveVoiceMask
 import com.vian.agent.ui.voice.VoiceController
 import com.vian.agent.ui.voice.VoicePhase
+import com.vian.agent.ui.voice.VoiceUiState
 import com.vian.agent.ui.voice.voiceVocabularyFrom
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -263,23 +277,86 @@ private fun VianAgentApp(
         LaunchedEffect(destination) { voiceController.refreshAvailability() }
         val systemInfo = remember { systemInfoProvider.collect() }
         val context = LocalContext.current
+        val appScope = rememberCoroutineScope()
         val runtime = remember(vehicle) { AgentRuntime(context, vehicle.reader, vehicle.allowlist) }
+        val liveHub = remember { VianLiveHub.get(context) }
+        val mossSettings by liveHub.mossSettingsStore.settings.collectAsStateWithLifecycle()
+        val mossState by liveHub.mossSession.state.collectAsStateWithLifecycle()
+        val skydiveHudState by liveHub.skydiveController.hudState.collectAsStateWithLifecycle()
+        val controlStatus by liveHub.controlStatus.collectAsStateWithLifecycle()
+        val visionFallbackEnabled by liveHub.visionFallbackEnabled.collectAsStateWithLifecycle()
+        var requestedSettingsSection by rememberSaveable { mutableStateOf<String?>(null) }
+        var pendingMossStart by remember { mutableStateOf(false) }
+        var hasMicPermission by remember {
+            mutableStateOf(
+                ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
+                    PackageManager.PERMISSION_GRANTED,
+            )
+        }
+        val mossConfigured = mossSettings.config.apiKey.isNotBlank()
+        val useMossLive = mossSettings.voiceEngineMode == VoiceEngineMode.MOSS_LIVE && mossConfigured
+
+        fun ensureLiveServiceRunning() {
+            AgentWakeWatcher.requestRefresh(context)
+        }
+
         val permissionLauncher = rememberLauncherForActivityResult(
             ActivityResultContracts.RequestPermission(),
         ) { granted ->
+            hasMicPermission = granted
             voiceController.refreshAvailability()
-            if (granted && destination == Destination.Chat && !driveRestricted) {
-                voiceController.startFromWake()
+            if (granted && pendingMossStart) {
+                pendingMossStart = false
+                ensureLiveServiceRunning()
+                liveHub.startMossLive()
+            } else {
+                pendingMossStart = false
+                if (granted && destination == Destination.Chat && !driveRestricted) {
+                    voiceController.startFromWake()
+                }
+            }
+        }
+
+        fun startMossLiveWithPermission() {
+            val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
+                PackageManager.PERMISSION_GRANTED
+            hasMicPermission = granted
+            if (granted) {
+                ensureLiveServiceRunning()
+                liveHub.startMossLive()
+            } else if (!driveRestricted) {
+                pendingMossStart = true
+                permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+            } else {
+                Toast.makeText(
+                    context,
+                    context.getString(R.string.moss_live_permission_needed),
+                    Toast.LENGTH_LONG,
+                ).show()
             }
         }
 
         fun toggleVoice() {
+            if (useMossLive || mossState.isSessionActive) {
+                when {
+                    !mossState.isSessionActive -> startMossLiveWithPermission()
+                    mossState.isAssistantSpeaking -> liveHub.cancelMossResponse()
+                    else -> liveHub.stopMossLive()
+                }
+                return
+            }
             voiceController.refreshAvailability()
             if (voiceController.state.value.needsPermission) {
                 if (!driveRestricted) permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
             } else {
                 voiceController.toggle()
             }
+        }
+
+        val effectiveVoiceState = if (useMossLive || mossState.isSessionActive) {
+            projectMossToVoiceUiState(mossState, hasMicPermission)
+        } else {
+            voiceState
         }
 
         // 浏览器导航通道：Agent 请求开页，界面决定怎么呈现。
@@ -322,6 +399,18 @@ private fun VianAgentApp(
         // 通道要早于 refresh() 注入：refresh 会把工具注册进 ToolSystem
         SideEffect {
             runtime.setBrowserNavigator(browserNavigator)
+            liveHub.attachRuntimeHooks(isDriveRestricted = { driveRestricted })
+        }
+
+        LaunchedEffect(Unit) {
+            liveHub.refreshControlStatus()
+        }
+
+        // 只要 Skydive 或 MOSS-Live 进入活动态，自动确保前台服务与玻璃悬浮层运行
+        LaunchedEffect(skydiveHudState.phase.isActive, mossState.isSessionActive) {
+            if (skydiveHudState.phase.isActive || mossState.isSessionActive) {
+                ensureLiveServiceRunning()
+            }
         }
 
         // 行驶中排队的网址：停车后自动打开。
@@ -336,13 +425,19 @@ private fun VianAgentApp(
 
         fun openChatByVoice() {
             destination = Destination.Chat
-            voiceController.startFromWake()
+            if (useMossLive) {
+                if (!mossState.isSessionActive) {
+                    startMossLiveWithPermission()
+                }
+            } else {
+                voiceController.startFromWake()
+            }
         }
 
-        // 界面正在用麦克风时让常驻唤醒让路：同进程两路 AudioRecord 抢一只麦，
+        // 界面正在用麦克风（Classic 或 MOSS-Live）时让常驻唤醒让路：同进程两路 AudioRecord 抢一只麦，
         // 抢不过的那路只会报"麦克风被占用"
-        LaunchedEffect(voiceState.phase) {
-            WakeWordGate.paused.value = voiceState.phase != VoicePhase.IDLE
+        LaunchedEffect(voiceState.phase, mossState.isSessionActive) {
+            WakeWordGate.paused.value = (voiceState.phase != VoicePhase.IDLE) || mossState.isSessionActive
         }
         LaunchedEffect(Unit) {
             WakeWordGate.wakes.collect { openChatByVoice() }
@@ -373,7 +468,12 @@ private fun VianAgentApp(
                     // 宿主始终在组合中，rail 切页不会取消请求或留下已释放的语音回调。
                     ChatConsole(
                         runtime = runtime,
+                        liveHub = liveHub,
                         voice = voiceController,
+                        effectiveVoiceState = effectiveVoiceState,
+                        mossSettings = mossSettings,
+                        mossState = mossState,
+                        skydiveHudState = skydiveHudState,
                         visible = destination == Destination.Chat,
                         driveRestricted = driveRestricted,
                         pageStateHolder = pageStateHolder,
@@ -381,7 +481,12 @@ private fun VianAgentApp(
                         onPendingPromptConsumed = { pendingChatPrompt = null },
                         onBackClick = { destination = Destination.Home },
                         onOpenSettings = { destination = Destination.Settings },
+                        onOpenMossSettings = {
+                            requestedSettingsSection = "moss_live"
+                            destination = Destination.Settings
+                        },
                         onVoiceToggle = ::toggleVoice,
+                        onMossConnect = ::startMossLiveWithPermission,
                         onOpenLink = { url ->
                             // 栈式：记下来源页，返回时回聊天而不是首页
                             returnDestination = Destination.Chat
@@ -396,7 +501,7 @@ private fun VianAgentApp(
                                 Destination.Home -> HomeScreen(
                                     systemInfo = systemInfo,
                                     provider = systemInfoProvider,
-                                    voiceState = voiceState,
+                                    voiceState = effectiveVoiceState,
                                     agentName = voiceSettings.agentName,
                                     driveRestricted = driveRestricted,
                                     vehicleStatus = vehicle.status,
@@ -406,6 +511,26 @@ private fun VianAgentApp(
                                         destination = Destination.Chat
                                         toggleVoice()
                                     },
+                                    mossLiveMode = mossSettings.voiceEngineMode == VoiceEngineMode.MOSS_LIVE,
+                                    mossConfigured = mossConfigured,
+                                    mossState = mossState,
+                                    skydiveHudState = skydiveHudState,
+                                    onMossConnect = ::startMossLiveWithPermission,
+                                    onMossDisconnect = { liveHub.stopMossLive() },
+                                    onMossToggleMute = { liveHub.toggleMossMute() },
+                                    onMossInterrupt = { liveHub.cancelMossResponse() },
+                                    onOpenMossSettings = {
+                                        requestedSettingsSection = "moss_live"
+                                        destination = Destination.Settings
+                                    },
+                                    onOpenCarControlSettings = {
+                                        requestedSettingsSection = "car_control"
+                                        destination = Destination.Settings
+                                    },
+                                    onStopSkydive = { liveHub.stopSkydive() },
+                                    onConfirmSkydive = { id, approved ->
+                                        liveHub.resolveSkydiveConfirmation(id, approved)
+                                    },
                                 )
                                 Destination.Engineer -> EngineerModeScreen(
                                     systemInfo = systemInfo,
@@ -413,6 +538,28 @@ private fun VianAgentApp(
                                     driveDiagnostics = driveDiagnostics,
                                     vehicleStatus = vehicle.status,
                                     onBackClick = { destination = Destination.Settings },
+                                    controlStatus = controlStatus,
+                                    canDrawOverlay = runCatching { Settings.canDrawOverlays(context) }.getOrDefault(false),
+                                    mossState = mossState,
+                                    mossEngineMode = mossSettings.voiceEngineMode,
+                                    onProbeControl = {
+                                        appScope.launch { liveHub.refreshControlStatus() }
+                                    },
+                                    onBootstrapControl = {
+                                        ensureLiveServiceRunning()
+                                        appScope.launch {
+                                            val result = liveHub.bootstrapCarControl()
+                                            val msg = if (result.adbConnected) {
+                                                context.getString(
+                                                    R.string.car_control_bootstrap_done,
+                                                    liveHub.controlStatus.value.label,
+                                                )
+                                            } else {
+                                                context.getString(R.string.car_control_bootstrap_offline)
+                                            }
+                                            Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                                        }
+                                    },
                                 )
                                 Destination.Browser -> BrowserScreen(
                                     viewModel = browserViewModel,
@@ -440,6 +587,16 @@ private fun VianAgentApp(
                                 Destination.Settings -> SettingsHost(
                                     draft = settingsDraft,
                                     runtime = runtime,
+                                    liveHub = liveHub,
+                                    mossSettings = mossSettings,
+                                    mossState = mossState,
+                                    skydiveHudState = skydiveHudState,
+                                    controlStatus = controlStatus,
+                                    visionFallback = visionFallbackEnabled,
+                                    requestedSection = requestedSettingsSection,
+                                    onRequestedSectionConsumed = { requestedSettingsSection = null },
+                                    onStartMossLive = ::startMossLiveWithPermission,
+                                    onEnsureLiveService = ::ensureLiveServiceRunning,
                                     voiceSettingsStore = voiceSettingsStore,
                                     speechInputAvailable = voiceController.speechInputAvailable,
                                     speechOutputAvailable = voiceController.speechOutputAvailable,
@@ -458,13 +615,46 @@ private fun VianAgentApp(
             if (driveMaskUp) {
                 LaunchedEffect(Unit) { voiceController.refreshAvailability() }
                 DriveVoiceMask(
-                    state = voiceState,
-                    onMicClick = { voiceController.toggle() },
+                    state = effectiveVoiceState,
+                    onMicClick = ::toggleVoice,
                     onBackHome = { destination = Destination.Home },
                 )
             }
         }
     }
+}
+
+/** 把 MOSS-Live 实时会话态投影为既有 `VoiceUiState`，让首页大按钮与行驶遮罩无缝工作。 */
+private fun projectMossToVoiceUiState(
+    mossState: MossLiveUiState,
+    hasMicPermission: Boolean,
+): VoiceUiState {
+    val phase = when (mossState.phase) {
+        MossSessionPhase.CONNECTING,
+        MossSessionPhase.RECONNECTING,
+        -> VoicePhase.WAITING
+
+        MossSessionPhase.READY -> when {
+            mossState.isAssistantSpeaking -> VoicePhase.SPEAKING
+            !mossState.activeToolName.isNullOrBlank() -> VoicePhase.THINKING
+            else -> VoicePhase.LISTENING
+        }
+
+        MossSessionPhase.IDLE,
+        MossSessionPhase.PAUSED,
+        MossSessionPhase.CLOSING,
+        MossSessionPhase.ERROR,
+        -> VoicePhase.IDLE
+    }
+    return VoiceUiState(
+        phase = phase,
+        partial = mossState.liveUserTranscript.ifBlank { mossState.liveAssistantTranscript },
+        usable = hasMicPermission,
+        needsPermission = !hasMicPermission,
+        blockedReasonRes = if (hasMicPermission) null else R.string.voice_err_permission,
+        continuous = true,
+        suspendedByFocus = mossState.isSuspendedByFocus,
+    )
 }
 
 /**
@@ -476,7 +666,12 @@ private fun VianAgentApp(
 @Composable
 private fun ChatConsole(
     runtime: AgentRuntime,
+    liveHub: VianLiveHub,
     voice: VoiceController,
+    effectiveVoiceState: VoiceUiState,
+    mossSettings: MossSettingsSnapshot,
+    mossState: MossLiveUiState,
+    skydiveHudState: SkydiveHudState,
     visible: Boolean,
     driveRestricted: Boolean,
     pageStateHolder: SaveableStateHolder,
@@ -484,10 +679,13 @@ private fun ChatConsole(
     onPendingPromptConsumed: () -> Unit,
     onBackClick: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenMossSettings: () -> Unit,
     onVoiceToggle: () -> Unit,
+    onMossConnect: () -> Unit,
     onOpenLink: (String) -> Unit,
 ) {
     val entries = remember { mutableStateListOf<ChatEntry>() }
+    val syncedMossIds = remember { mutableMapOf<String, Int>() }
     var status by remember { mutableStateOf(RuntimeStatus.EMPTY) }
     var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -527,6 +725,7 @@ private fun ChatConsole(
         when (command) {
             VoiceCommand.NewSession -> {
                 entries.clear()
+                syncedMossIds.clear()
                 runtime.resetSession()
             }
             VoiceCommand.OpenSettings, VoiceCommand.UseMcp -> onOpenSettings()
@@ -534,6 +733,56 @@ private fun ChatConsole(
             is VoiceCommand.UseSkill -> {
                 val named = runtime.skillNames().firstOrNull { it.equals(command.skill, ignoreCase = true) }
                 if (named != null) submit(named) else entries += ChatEntry.Note(skillMissing(command.skill))
+            }
+        }
+    }
+
+    // 挂载 MOSS-Live 界面指令处理器（go_home / open_settings / new_session）
+    LaunchedEffect(liveHub, runtime) {
+        liveHub.attachRuntimeHooks(
+            uiCommandHandler = { cmd ->
+                withContext(Dispatchers.Main) {
+                    when (cmd) {
+                        "go_home" -> {
+                            onBackClick()
+                            "已返回首页"
+                        }
+                        "open_settings" -> {
+                            onOpenSettings()
+                            "已打开设置页"
+                        }
+                        "new_session" -> {
+                            if (!busy) {
+                                entries.clear()
+                                syncedMossIds.clear()
+                                runtime.resetSession()
+                                "已清空对话并开启新会话"
+                            } else {
+                                "当前任务执行中，暂不能清空会话"
+                            }
+                        }
+                        else -> "未知界面指令：$cmd"
+                    }
+                }
+            },
+        )
+    }
+
+    // 同步 MOSS-Live 最终字幕到统一对话流，Classic 与实时语音共享一份历史
+    LaunchedEffect(mossState.transcripts) {
+        mossState.transcripts.forEach { item ->
+            if (!item.isFinal || item.text.isBlank()) return@forEach
+            val entry = when (item.role) {
+                MossTranscriptRole.USER -> ChatEntry.User(item.text)
+                MossTranscriptRole.ASSISTANT -> ChatEntry.Assistant(item.text)
+                MossTranscriptRole.SYSTEM -> ChatEntry.Note(item.text)
+            }
+            val existingIdx = syncedMossIds[item.id]
+            if (existingIdx == null) {
+                syncedMossIds[item.id] = entries.size
+                entries += entry
+            } else if (existingIdx in entries.indices && entries[existingIdx] != entry) {
+                entries[existingIdx] = entry
             }
         }
     }
@@ -602,7 +851,7 @@ private fun ChatConsole(
                 entries = entries,
                 status = status,
                 busy = busy,
-                voiceState = voiceState,
+                voiceState = effectiveVoiceState,
                 onOpenSettings = onOpenSettings,
                 onSend = { query -> submit(query) },
                 onOpenLink = onOpenLink,
@@ -610,9 +859,25 @@ private fun ChatConsole(
                 onClearSession = {
                     if (!busy) {
                         entries.clear()
+                        syncedMossIds.clear()
                         runtime.resetSession()
                     }
                 },
+                showMossStrip = mossSettings.voiceEngineMode == VoiceEngineMode.MOSS_LIVE ||
+                    mossState.isSessionActive,
+                mossState = mossState,
+                mossConfigured = mossSettings.config.apiKey.isNotBlank(),
+                onMossConnect = onMossConnect,
+                onMossDisconnect = { liveHub.stopMossLive() },
+                onMossToggleMute = { liveHub.toggleMossMute() },
+                onMossInterrupt = { liveHub.cancelMossResponse() },
+                onOpenMossSettings = onOpenMossSettings,
+                skydiveHudState = skydiveHudState,
+                onStopSkydive = { liveHub.stopSkydive() },
+                onConfirmSkydive = { id, approved ->
+                    liveHub.resolveSkydiveConfirmation(id, approved)
+                },
+                onSteerSkydive = { instruction -> liveHub.steerSkydive(instruction) },
             )
             // 驾驶态不弹这个框（遮罩盖住），只走语音；非驾驶态弹窗点选。
             if (!driveRestricted) {
@@ -683,11 +948,21 @@ private fun parseOptionIndex(text: String, optionCount: Int): Int? {
     return digit?.minus(1)?.takeIf { it in 0 until optionCount }
 }
 
-/** 设置宿主：读写外观、模型、MCP 与语音偏好。 */
+/** 设置宿主：读写外观、模型、MCP、语音偏好、MOSS-Live 与车机控制。 */
 @Composable
 private fun SettingsHost(
     draft: SettingsDraft,
     runtime: AgentRuntime,
+    liveHub: VianLiveHub,
+    mossSettings: MossSettingsSnapshot,
+    mossState: MossLiveUiState,
+    skydiveHudState: SkydiveHudState,
+    controlStatus: ControlBackendStatus,
+    visionFallback: Boolean,
+    requestedSection: String?,
+    onRequestedSectionConsumed: () -> Unit,
+    onStartMossLive: () -> Unit,
+    onEnsureLiveService: () -> Unit,
     voiceSettingsStore: VoiceSettingsStore,
     speechInputAvailable: Boolean,
     speechOutputAvailable: Boolean,
@@ -699,9 +974,17 @@ private fun SettingsHost(
 ) {
     var current by remember { mutableStateOf<com.vian.agent.core.llm.LlmConfig?>(null) }
     var servers by remember { mutableStateOf<List<com.vian.agent.core.tools.mcp.McpServerConfig>>(emptyList()) }
+    var mossVoices by remember { mutableStateOf<List<MossVoiceItem>>(kCuratedMossVoices) }
+    var mossLoadingVoices by remember { mutableStateOf(false) }
+    var mossVoicesError by remember { mutableStateOf<String?>(null) }
     val voiceSettings by voiceSettingsStore.settings.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    var canDrawOverlay by remember {
+        mutableStateOf(runCatching { Settings.canDrawOverlays(context) }.getOrDefault(false))
+    }
+    var adbHost by remember { mutableStateOf(liveHub.carControlBackend.adbBackend.host) }
+    var adbPort by remember { mutableStateOf(liveHub.carControlBackend.adbBackend.port) }
     val wakeInstaller = remember { WakeModelInstaller(context, scope) }
     val wakeModelState by wakeInstaller.state.collectAsStateWithLifecycle()
     val appVersion = remember { AppVersionReader.read(context) }
@@ -718,10 +1001,12 @@ private fun SettingsHost(
     var installMessageRes by remember { mutableStateOf<Int?>(null) }
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
-        // 从"允许安装"设置页回来时重探一次，否则按钮会一直停在禁用态
+        // 从系统授权页（安装/悬浮窗/无障碍）回来时重探一次，否则状态会一直停在旧值
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 installGate = InstallGates.decide(installer.canRequestInstalls(), installer.installerPresent())
+                canDrawOverlay = runCatching { Settings.canDrawOverlays(context) }.getOrDefault(false)
+                scope.launch { liveHub.refreshControlStatus() }
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -731,6 +1016,9 @@ private fun SettingsHost(
     LaunchedEffect(Unit) {
         current = runtime.llmConfig()
         servers = runtime.mcpServers()
+        liveHub.refreshControlStatus()
+        adbHost = liveHub.carControlBackend.adbBackend.host
+        adbPort = liveHub.carControlBackend.adbBackend.port
     }
 
     // 模型下完后常驻侧那份实例并不知道，再拉一次服务让它重算，否则开关会一直"开不了"
@@ -827,5 +1115,97 @@ private fun SettingsHost(
                 servers = runtime.mcpServers()
             }
         },
+        requestedSection = requestedSection,
+        onRequestedSectionConsumed = onRequestedSectionConsumed,
+        mossSettings = mossSettings,
+        mossState = mossState,
+        mossVoices = mossVoices,
+        mossLoadingVoices = mossLoadingVoices,
+        mossVoicesError = mossVoicesError,
+        onMossModeChange = { mode ->
+            scope.launch { liveHub.mossSettingsStore.setVoiceEngineMode(mode) }
+        },
+        onSaveMossConfig = { config ->
+            scope.launch { liveHub.mossSettingsStore.saveConfig(config) }
+        },
+        onFetchMossVoices = { apiKey, voicesUrl ->
+            if (!mossLoadingVoices) {
+                mossLoadingVoices = true
+                mossVoicesError = null
+                scope.launch {
+                    when (val result = liveHub.mossVoiceCatalog.fetchPage(apiKey, voicesUrl)) {
+                        is MossVoiceCatalogResult.Success -> {
+                            mossVoices = result.voices.ifEmpty { kCuratedMossVoices }
+                            mossVoicesError = null
+                        }
+                        is MossVoiceCatalogResult.Failure -> {
+                            mossVoicesError = result.message
+                        }
+                    }
+                    mossLoadingVoices = false
+                }
+            }
+        },
+        onStartMossTestSession = onStartMossLive,
+        onStopMossSession = { liveHub.stopMossLive() },
+        controlStatus = controlStatus,
+        canDrawOverlay = canDrawOverlay,
+        skydiveHudState = skydiveHudState,
+        adbHost = adbHost,
+        adbPort = adbPort,
+        visionFallback = visionFallback,
+        onBootstrapCarControl = {
+            onEnsureLiveService()
+            scope.launch {
+                val result = liveHub.bootstrapCarControl()
+                canDrawOverlay = runCatching { Settings.canDrawOverlays(context) }.getOrDefault(false)
+                val msg = if (result.adbConnected) {
+                    context.getString(R.string.car_control_bootstrap_done, liveHub.controlStatus.value.label)
+                } else {
+                    context.getString(R.string.car_control_bootstrap_offline)
+                }
+                Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+            }
+        },
+        onRefreshCarControlStatus = {
+            scope.launch {
+                liveHub.refreshControlStatus()
+                canDrawOverlay = runCatching { Settings.canDrawOverlays(context) }.getOrDefault(false)
+            }
+        },
+        onUpdateAdbEndpoint = { host, port ->
+            scope.launch {
+                liveHub.updateAdbEndpoint(host, port)
+                adbHost = liveHub.carControlBackend.adbBackend.host
+                adbPort = liveHub.carControlBackend.adbBackend.port
+            }
+        },
+        onToggleVisionFallback = { enabled ->
+            liveHub.setVisionFallbackEnabled(enabled)
+        },
+        onQuickInspectScreen = {
+            scope.launch {
+                val inspection = liveHub.carControlBackend.inspectScreen(
+                    includeScreenshot = false,
+                    drawSom = false,
+                )
+                val snap = inspection.snapshot
+                val msg = if (snap.nodes.isNotEmpty() || snap.topPackage.isNotBlank()) {
+                    context.getString(
+                        R.string.car_control_inspect_toast,
+                        snap.topPackage.ifBlank { "-" },
+                        snap.nodes.size,
+                    )
+                } else {
+                    context.getString(R.string.car_control_inspect_empty, inspection.backendMode.name)
+                }
+                Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+            }
+        },
+        onQuickSkydiveDemo = { goal ->
+            onEnsureLiveService()
+            liveHub.startSkydive(goal)
+        },
+        onStopSkydive = { liveHub.stopSkydive() },
     )
 }

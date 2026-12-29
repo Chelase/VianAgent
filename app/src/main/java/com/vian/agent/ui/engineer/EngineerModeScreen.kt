@@ -28,6 +28,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import com.vian.agent.R
+import com.vian.agent.core.control.ControlBackendMode
+import com.vian.agent.core.control.ControlBackendStatus
+import com.vian.agent.core.moss.MossLiveUiState
+import com.vian.agent.core.moss.VoiceEngineMode
 import com.vian.agent.core.voice.WakeDebug
 import com.vian.agent.core.voice.WakeWordPhrases
 import com.vian.agent.system.DriveRestriction
@@ -60,6 +64,12 @@ fun EngineerModeScreen(
     wakePhrases: List<String> = emptyList(),
     driveDiagnostics: DriveUxDiagnostics? = null,
     onBackClick: () -> Unit,
+    controlStatus: ControlBackendStatus? = null,
+    canDrawOverlay: Boolean = false,
+    mossState: MossLiveUiState? = null,
+    mossEngineMode: VoiceEngineMode = VoiceEngineMode.CLASSIC,
+    onProbeControl: (() -> Unit)? = null,
+    onBootstrapControl: (() -> Unit)? = null,
 ) {
     DisposableEffect(Unit) {
         WakeDebug.open()
@@ -101,6 +111,16 @@ fun EngineerModeScreen(
                             if (driveDiagnostics != null) {
                                 DriveDiagnosticsCard(diagnostics = driveDiagnostics)
                             }
+                            if (controlStatus != null || mossState != null) {
+                                LiveAndControlDiagnosticsCard(
+                                    controlStatus = controlStatus,
+                                    canDrawOverlay = canDrawOverlay,
+                                    mossState = mossState,
+                                    mossEngineMode = mossEngineMode,
+                                    onProbeControl = onProbeControl,
+                                    onBootstrapControl = onBootstrapControl,
+                                )
+                            }
                             WakeDebugCard(phrases = wakePhrases)
                         }
                         Column(
@@ -115,6 +135,16 @@ fun EngineerModeScreen(
                     VehicleSignalsCard(vehicleStatus)
                     if (driveDiagnostics != null) {
                         DriveDiagnosticsCard(diagnostics = driveDiagnostics)
+                    }
+                    if (controlStatus != null || mossState != null) {
+                        LiveAndControlDiagnosticsCard(
+                            controlStatus = controlStatus,
+                            canDrawOverlay = canDrawOverlay,
+                            mossState = mossState,
+                            mossEngineMode = mossEngineMode,
+                            onProbeControl = onProbeControl,
+                            onBootstrapControl = onBootstrapControl,
+                        )
                     }
                     WakeDebugCard(phrases = wakePhrases)
                     SystemAndDeviceCard(systemInfo = systemInfo)
@@ -338,5 +368,114 @@ private fun SystemAndDeviceCard(systemInfo: SystemInfo) {
         VianDataRow(stringResource(R.string.label_model), systemInfo.model)
         VianRowDivider()
         VianDataRow(stringResource(R.string.label_device), systemInfo.device)
+    }
+}
+
+@Composable
+private fun LiveAndControlDiagnosticsCard(
+    controlStatus: ControlBackendStatus?,
+    canDrawOverlay: Boolean,
+    mossState: MossLiveUiState?,
+    mossEngineMode: VoiceEngineMode,
+    onProbeControl: (() -> Unit)?,
+    onBootstrapControl: (() -> Unit)?,
+) {
+    val statusTone = when (controlStatus?.mode) {
+        ControlBackendMode.ADB_AND_ACCESSIBILITY -> VianStatusTone.SUCCESS
+        ControlBackendMode.ADB_ONLY, ControlBackendMode.ACCESSIBILITY_ONLY -> VianStatusTone.INFO
+        ControlBackendMode.UNAVAILABLE, null -> VianStatusTone.WARNING
+    }
+    VianCard(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(VianSpacing.md),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            VianSectionHeader(
+                title = stringResource(R.string.engineer_section_live_control),
+                modifier = Modifier.weight(1f),
+            )
+            controlStatus?.let {
+                VianStatusBadge(text = it.label, tone = statusTone)
+            }
+        }
+        Spacer(modifier = Modifier.height(VianSpacing.md))
+        if (controlStatus != null) {
+            val adbValue = if (controlStatus.adbConnected) {
+                "${stringResource(R.string.engineer_status_connected)} · ${controlStatus.adbHost}:${controlStatus.adbPort}" +
+                    " (uid=${controlStatus.adbShellUid ?: "?"}, ${controlStatus.adbAuthMode.name})"
+            } else {
+                "${stringResource(R.string.engineer_status_offline)} · ${controlStatus.adbHost}:${controlStatus.adbPort}"
+            }
+            VianDataRow(stringResource(R.string.engineer_adb_status), adbValue)
+            VianRowDivider()
+            VianDataRow(
+                stringResource(R.string.engineer_a11y_status),
+                stringResource(
+                    if (controlStatus.accessibilityConnected) R.string.engineer_status_connected
+                    else R.string.engineer_status_offline,
+                ),
+            )
+            VianRowDivider()
+            VianDataRow(
+                stringResource(R.string.engineer_overlay_status),
+                stringResource(
+                    if (canDrawOverlay || controlStatus.overlayGranted) R.string.engineer_status_granted
+                    else R.string.engineer_status_denied,
+                ),
+            )
+            VianRowDivider()
+            VianDataRow(
+                stringResource(R.string.engineer_ime_status),
+                stringResource(
+                    if (controlStatus.imeEnabled) R.string.engineer_status_enabled
+                    else R.string.engineer_status_disabled,
+                ),
+            )
+            VianRowDivider()
+        }
+        VianDataRow(
+            stringResource(R.string.engineer_moss_mode),
+            stringResource(
+                if (mossEngineMode == VoiceEngineMode.MOSS_LIVE) R.string.moss_live_mode_label
+                else R.string.moss_classic_mode_label,
+            ),
+        )
+        if (mossState != null) {
+            VianRowDivider()
+            val sessionDesc = buildString {
+                append(mossState.phase.name)
+                if (!mossState.actualModelId.isNullOrBlank()) {
+                    append(" · ")
+                    append(mossState.actualModelId)
+                }
+                if (!mossState.errorMessage.isNullOrBlank()) {
+                    append(" · ")
+                    append(mossState.errorMessage)
+                }
+            }
+            VianDataRow(stringResource(R.string.engineer_moss_phase), sessionDesc)
+        }
+        if (onProbeControl != null || onBootstrapControl != null) {
+            Spacer(modifier = Modifier.height(VianSpacing.md))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(VianSpacing.md),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (onProbeControl != null) {
+                    VianSecondaryButton(
+                        text = stringResource(R.string.engineer_control_probe),
+                        onClick = onProbeControl,
+                    )
+                }
+                if (onBootstrapControl != null) {
+                    VianSecondaryButton(
+                        text = stringResource(R.string.engineer_control_bootstrap),
+                        onClick = onBootstrapControl,
+                    )
+                }
+            }
+        }
     }
 }
