@@ -12,6 +12,8 @@
 
 ## 当前在册
 
+- [2026-12-29-auto-update-handoff-codex.md](./2026-12-29-auto-update-handoff-codex.md) — v1.7.1 自动检查更新已发布，已核验签名和公开清单，待实车复验
+
 - [2026-12-29-vehicle-adaptation-handoff-codex.md](./2026-12-29-vehicle-adaptation-handoff-codex.md) — v1.7.0 车辆适配已发布，离车验证完成，待复核真车读取及配置启用
 
 - [2026-12-29-vehicle-status-handoff-codex.md](./2026-12-29-vehicle-status-handoff-codex.md) — 五菱星光车况读取与 v1.6.0 集成，已核对驻车读数，待验证动态状态、实际油量和跨应用确认
