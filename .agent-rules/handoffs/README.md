@@ -12,6 +12,8 @@
 
 ## 当前在册
 
+- [2026-12-29-vehicle-status-handoff-codex.md](./2026-12-29-vehicle-status-handoff-codex.md) — 五菱星光车况读取与 v1.6.0 集成，已核对驻车读数，待验证动态状态、实际油量和跨应用确认
+
 - [2026-11-14-browser-open-handoff.md](./2026-11-14-browser-open-handoff.md) — `browser_open` 落地（Phase 4）：Agent 可自己开新页，模拟器端到端已实测，缺真机复测
 - [2026-12-19-车机走查问题记录.md](./2026-12-19-车机走查问题记录.md) — 真机 debug 版走查的 5 个问题：浏览器页异常、终端页移除、面板首页合并、图标 logo、截图保存位置
 - [2026-12-28-browser-refactor-handoff.md](./2026-12-28-browser-refactor-handoff.md) — 浏览器全量重构（`01e1ffd`，已推送 `origin/main`）：多标签人机协同、必应中国默认、放行 HTTP/局域网，待复跑全量构建、真车验收与机制文档同步
