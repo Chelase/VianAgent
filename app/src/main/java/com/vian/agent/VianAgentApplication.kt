@@ -3,6 +3,7 @@ package com.vian.agent
 import android.app.Application
 import com.vian.agent.i18n.AppLocaleController
 import com.vian.agent.i18n.localeStoreFor
+import com.vian.agent.system.update.AppUpdates
 
 /**
  * 应用入口。
@@ -13,6 +14,8 @@ import com.vian.agent.i18n.localeStoreFor
  * 只跑一次。放在 Activity 里则依赖系统的配置变更时序，语义上更绕。
  */
 class VianAgentApplication : Application() {
+    val updates by lazy { AppUpdates(this) }
+
     override fun onCreate() {
         super.onCreate()
         AppLocaleController(localeStoreFor(this)).ensureDefault()

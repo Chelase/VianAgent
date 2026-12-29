@@ -79,6 +79,11 @@
         </activity>
 
         <service
+            android:name=".system.update.UpdateCheckJob"
+            android:exported="true"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+
+        <service
             android:name=".service.AgentForegroundService"
             android:exported="false"
             android:foregroundServiceType="specialUse|microphone|mediaPlayback">

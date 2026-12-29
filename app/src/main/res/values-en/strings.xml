@@ -146,6 +146,10 @@
     <!-- Version & update: detection and pointer only; installing stays with the system and the user. -->
     <string name="settings_section_update">Version &amp; Update</string>
     <string name="update_current_version">Current version</string>
+    <string name="update_indicator">Update available</string>
+    <string name="update_auto_check">Check for updates automatically</string>
+    <string name="update_auto_check_hint">When online, Vian checks about every 6 hours in the background and as needed when you return. You’ll see a notice before you choose to download.</string>
+    <string name="update_requires_parked">Park and return to Vian to try again. If the vehicle cannot confirm Park, you can download the APK from the official releases page.</string>
     <string name="update_check">Check for updates</string>
     <string name="update_checking">Checking…</string>
     <string name="update_up_to_date">Up to date</string>

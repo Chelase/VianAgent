@@ -62,7 +62,7 @@ import androidx.core.content.ContextCompat
 import com.vian.agent.core.engine.AgentEvent
 import com.vian.agent.core.llm.LlmConfig
 import com.vian.agent.core.tools.mcp.McpServerConfig
-import com.vian.agent.core.update.HttpUpdateChecker
+import com.vian.agent.core.update.InstallGate
 import com.vian.agent.core.update.InstallGates
 import com.vian.agent.core.update.UpdateOutcome
 import com.vian.agent.core.voice.VoiceCommand
@@ -84,7 +84,7 @@ import com.vian.agent.system.vehicle.VehicleMotion
 import com.vian.agent.ui.state.rememberVehicleSession
 import com.vian.agent.system.capture.ScreenCapture
 import com.vian.agent.system.update.ApkInstaller
-import com.vian.agent.system.update.AppVersionReader
+import com.vian.agent.system.update.AppUpdates
 import com.vian.agent.system.voice.AndroidSpeechSynthesizer
 import com.vian.agent.system.voice.AndroidSpeechTranscriber
 import com.vian.agent.system.voice.AndroidVoiceFocus
@@ -192,6 +192,11 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        lifecycleScope.launch { (application as VianAgentApplication).updates.onForeground() }
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
@@ -274,10 +279,17 @@ private fun VianAgentApp(
         // 系统限制始终生效。额外保护标准服务停在演示状态、实际车辆已移动的情况。
         val driveRestricted = driveRestrictionPreview || restriction == DriveRestriction.RESTRICTED ||
             motion == VehicleMotion.Moving
-        val canResumeQueuedUrl = !driveRestricted && motion == VehicleMotion.Parked
+        val parkedAndUnrestricted = !driveRestricted && motion == VehicleMotion.Parked
+        // 异步操作完成时读取当下状态，不能沿用点击时的驻车判断。
+        val stillParked = {
+            !driveRestrictionPreview && driveRestriction.value != DriveRestriction.RESTRICTED &&
+                vehicle.status.motion == VehicleMotion.Parked
+        }
         LaunchedEffect(destination) { voiceController.refreshAvailability() }
         val systemInfo = remember { systemInfoProvider.collect() }
         val context = LocalContext.current
+        val updates = (context.applicationContext as VianAgentApplication).updates
+        val updateState by updates.state.collectAsStateWithLifecycle()
         val appScope = rememberCoroutineScope()
         val runtime = remember(vehicle) { AgentRuntime(context, vehicle.reader, vehicle.allowlist) }
         val liveHub = remember { VianLiveHub.get(context) }
@@ -424,8 +436,8 @@ private fun VianAgentApp(
         // 这里只负责切页——真正加载由浏览器页做（那边才有 WebView）。
         // 不在这里取走 queuedUrl，否则浏览器页就拿不到它，页面不会打开。
         val queuedUrl by browserViewModel.queuedUrl.collectAsStateWithLifecycle()
-        LaunchedEffect(queuedUrl, canResumeQueuedUrl) {
-            if (queuedUrl == null || !canResumeQueuedUrl) return@LaunchedEffect
+        LaunchedEffect(queuedUrl, parkedAndUnrestricted) {
+            if (queuedUrl == null || !parkedAndUnrestricted) return@LaunchedEffect
             returnDestination = Destination.Chat
             destination = Destination.Browser
         }
@@ -463,6 +475,7 @@ private fun VianAgentApp(
                 VianAppShell(
                     destination = destination,
                     driveRestricted = driveRestricted,
+                    updateAvailable = parkedAndUnrestricted && updateState.outcome is UpdateOutcome.Available,
                     onNavigate = { target ->
                         if (target != destination) {
                             returnDestination = null
@@ -543,12 +556,9 @@ private fun VianAgentApp(
                                     adaptationCard = {
                                         VehicleAdaptationCard(
                                             reader = vehicle.reader,
-                                            canEdit = canResumeQueuedUrl && !skydiveHudState.phase.isActive,
+                                            canEdit = parkedAndUnrestricted && !skydiveHudState.phase.isActive,
                                             stillAllowed = {
-                                                !driveRestrictionPreview &&
-                                                    driveRestriction.value != DriveRestriction.RESTRICTED &&
-                                                    vehicle.status.motion == VehicleMotion.Parked &&
-                                                    !liveHub.skydiveController.hudState.value.phase.isActive
+                                                stillParked() && !liveHub.skydiveController.hudState.value.phase.isActive
                                             },
                                         )
                                     },
@@ -589,7 +599,7 @@ private fun VianAgentApp(
                                         pendingUrlNewTab = false
                                     },
                                     showReturnToChat = returnDestination == Destination.Chat,
-                                    driveRestricted = !canResumeQueuedUrl,
+                                    driveRestricted = !parkedAndUnrestricted,
                                     onCapture = onCapture,
                                     onAskAiAboutPage = { prompt ->
                                         pendingChatPrompt = prompt
@@ -605,6 +615,9 @@ private fun VianAgentApp(
                                 )
                                 Destination.Settings -> SettingsHost(
                                     draft = settingsDraft,
+                                    updates = updates,
+                                    parkedAndUnrestricted = parkedAndUnrestricted,
+                                    stillParked = stillParked,
                                     runtime = runtime,
                                     liveHub = liveHub,
                                     mossSettings = mossSettings,
@@ -971,6 +984,9 @@ private fun parseOptionIndex(text: String, optionCount: Int): Int? {
 @Composable
 private fun SettingsHost(
     draft: SettingsDraft,
+    updates: AppUpdates,
+    parkedAndUnrestricted: Boolean,
+    stillParked: () -> Boolean,
     runtime: AgentRuntime,
     liveHub: VianLiveHub,
     mossSettings: MossSettingsSnapshot,
@@ -1006,12 +1022,9 @@ private fun SettingsHost(
     var adbPort by remember { mutableStateOf(liveHub.carControlBackend.adbBackend.port) }
     val wakeInstaller = remember { WakeModelInstaller(context, scope) }
     val wakeModelState by wakeInstaller.state.collectAsStateWithLifecycle()
-    val appVersion = remember { AppVersionReader.read(context) }
-    val updateChecker = remember {
-        HttpUpdateChecker(localVersionCode = { appVersion.versionCode })
-    }
-    var updateChecking by remember { mutableStateOf(false) }
-    var updateOutcome by remember { mutableStateOf<UpdateOutcome?>(null) }
+    val appVersion = updates.version
+    val updateState by updates.state.collectAsStateWithLifecycle()
+    var downloading by remember { mutableStateOf<UpdateOutcome.Available?>(null) }
     val installer = remember { ApkInstaller(context) }
     var installGate by remember {
         mutableStateOf(InstallGates.decide(installer.canRequestInstalls(), installer.installerPresent()))
@@ -1019,6 +1032,7 @@ private fun SettingsHost(
     var downloadPercent by remember { mutableStateOf<Int?>(null) }
     var installMessageRes by remember { mutableStateOf<Int?>(null) }
     val lifecycleOwner = LocalLifecycleOwner.current
+    fun canInstallNow() = lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) && stillParked()
     DisposableEffect(lifecycleOwner) {
         // 从系统授权页（安装/悬浮窗/无障碍）回来时重探一次，否则状态会一直停在旧值
         val observer = LifecycleEventObserver { _, event ->
@@ -1074,32 +1088,42 @@ private fun SettingsHost(
         },
         onDownloadWakeModel = { wakeInstaller.download() },
         appVersionLabel = appVersion.versionName + " (" + appVersion.versionCode + ")",
-        updateChecking = updateChecking,
-        updateOutcome = updateOutcome,
+        updateChecking = updateState.checking,
+        updateOutcome = downloading ?: updateState.outcome,
+        autoCheckEnabled = updateState.autoCheckEnabled,
+        onAutoCheckChange = { enabled -> lifecycleOwner.lifecycleScope.launch { updates.setEnabled(enabled) } },
+        manualUpdateFailure = updateState.manualFailure,
+        canLaunchInstaller = parkedAndUnrestricted,
         installGate = installGate,
         downloadPercent = downloadPercent,
         installMessageRes = installMessageRes,
         onCheckUpdate = {
-            updateChecking = true
-            updateOutcome = null
             installMessageRes = null
-            scope.launch {
-                updateOutcome = updateChecker.check()
-                updateChecking = false
-            }
+            lifecycleOwner.lifecycleScope.launch { updates.checkManually() }
         },
         onDownloadAndInstall = {
-            val manifest = (updateOutcome as? UpdateOutcome.Available)?.manifest ?: return@SettingsScreen
+            val offer = updateState.outcome as? UpdateOutcome.Available ?: return@SettingsScreen
+            val latest = updates.state.value
+            if (!canInstallNow() || downloading != null || latest.checking || latest.outcome != offer) return@SettingsScreen
+            val manifest = offer.manifest
+            downloading = offer
+            downloadPercent = 0
             scope.launch {
                 installMessageRes = null
                 val outcome = installer.download(manifest.apkUrl, manifest.sha256) { percent ->
                     launch(Dispatchers.Main) { downloadPercent = percent }
                 }
                 downloadPercent = null
+                downloading = null
                 installMessageRes = when (outcome.result) {
                     ApkInstaller.DownloadResult.DOWNLOADED -> {
-                        val launched = outcome.file?.let { installer.launchInstall(it) } == true
-                        if (launched) R.string.update_result_installed else R.string.update_gate_no_installer
+                        installGate = InstallGates.decide(installer.canRequestInstalls(), installer.installerPresent())
+                        when {
+                            !canInstallNow() -> R.string.update_requires_parked
+                            updates.state.value.outcome != offer || installGate != InstallGate.READY -> null
+                            outcome.file?.let { installer.launchInstall(it) } == true -> R.string.update_result_installed
+                            else -> R.string.update_gate_no_installer
+                        }
                     }
 
                     ApkInstaller.DownloadResult.CHECKSUM_MISMATCH -> R.string.update_result_checksum_failed
@@ -1108,7 +1132,7 @@ private fun SettingsHost(
                 }
             }
         },
-        onOpenInstallPermissionSettings = { installer.openInstallPermissionSettings() },
+        onOpenInstallPermissionSettings = { if (canInstallNow()) installer.openInstallPermissionSettings() },
         currentLanguageLabel = stringResource(R.string.language_current),
         targetLanguageLabel = stringResource(R.string.language_switch_to),
         languageSwitchable = languageSwitchable,

@@ -83,6 +83,12 @@ class UpdateCheckerTest {
     }
 
     @Test
+    fun oversizedResponseIsRejectedEvenIfItContainsAValidManifest() = runTest {
+        val oversized = manifestBody(10203) + " ".repeat(64 * 1024)
+        assertEquals(UpdateOutcome.Failed(UpdateFailure.BAD_MANIFEST), checker(200, oversized).check())
+    }
+
+    @Test
     fun unreachableHostReportsNetworkFailure() = runTest {
         val failing = HttpUpdateChecker(
             client = okhttp3.OkHttpClient.Builder()

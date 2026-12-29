@@ -19,11 +19,13 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -62,6 +64,7 @@ import com.vian.agent.data.store.MossSettingsSnapshot
 import com.vian.agent.data.store.VoiceSettings
 import com.vian.agent.system.voice.WakeModelState
 import com.vian.agent.ui.browser.BrowserIcons
+import com.vian.agent.ui.components.UpdateIndicator
 import com.vian.agent.ui.components.VianCard
 import com.vian.agent.ui.components.VianLanguageSwitch
 import com.vian.agent.ui.components.VianPrimaryButton
@@ -110,6 +113,10 @@ fun SettingsScreen(
     appVersionLabel: String = "",
     updateChecking: Boolean = false,
     updateOutcome: UpdateOutcome? = null,
+    autoCheckEnabled: Boolean? = null,
+    onAutoCheckChange: (Boolean) -> Unit = {},
+    manualUpdateFailure: UpdateFailure? = null,
+    canLaunchInstaller: Boolean = true,
     installGate: InstallGate = InstallGate.PERMISSION_NEEDED,
     downloadPercent: Int? = null,
     @StringRes installMessageRes: Int? = null,
@@ -183,7 +190,7 @@ fun SettingsScreen(
         ) {
             Section.entries.forEach { section ->
                 val active = section == selected
-                Box(
+                Row(
                     modifier = Modifier
                         .clip(CircleShape)
                         .background(if (active) colors.primaryContainer else Color.Transparent)
@@ -198,7 +205,8 @@ fun SettingsScreen(
                         .testTag("settings_${section.name.lowercase()}")
                         .heightIn(min = VianSizing.touchTarget)
                         .padding(horizontal = VianSpacing.lg, vertical = VianSpacing.sm),
-                    contentAlignment = Alignment.Center,
+                    horizontalArrangement = Arrangement.spacedBy(VianSpacing.sm, Alignment.CenterHorizontally),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
                         text = stringResource(section.label),
@@ -208,6 +216,9 @@ fun SettingsScreen(
                         color = if (active) colors.primary else colors.onSurfaceVariant,
                         maxLines = 1,
                     )
+                    if (section == Section.General && updateOutcome is UpdateOutcome.Available) {
+                        UpdateIndicator()
+                    }
                 }
             }
         }
@@ -287,6 +298,7 @@ fun SettingsScreen(
                                     AppUpdates(
                                         appVersionLabel, updateChecking, updateOutcome, installGate, downloadPercent,
                                         installMessageRes, onCheckUpdate, onDownloadAndInstall, onOpenInstallPermissionSettings,
+                                        autoCheckEnabled, onAutoCheckChange, manualUpdateFailure, canLaunchInstaller,
                                     )
                                     VianRowDivider()
                                     EngineerEntryRow(onClick = onOpenEngineer)
@@ -399,6 +411,10 @@ private fun AppUpdates(
     onCheckUpdate: () -> Unit,
     onDownloadAndInstall: () -> Unit,
     onOpenInstallPermissionSettings: () -> Unit,
+    autoCheckEnabled: Boolean?,
+    onAutoCheckChange: (Boolean) -> Unit,
+    manualUpdateFailure: UpdateFailure?,
+    canLaunchInstaller: Boolean,
 ) {
     val colors = MaterialTheme.colorScheme
     val versionValue = appVersionLabel.ifBlank { stringResource(R.string.value_unavailable) }
@@ -465,13 +481,37 @@ private fun AppUpdates(
             }
         }
 
+        if (autoCheckEnabled != null) {
+            Row(
+                modifier = Modifier.fillMaxWidth()
+                    .heightIn(min = VianSizing.touchTarget)
+                    .toggleable(value = autoCheckEnabled, role = Role.Switch, onValueChange = onAutoCheckChange)
+                    .testTag("settings_auto_check_updates")
+                    .padding(vertical = VianSpacing.sm),
+                horizontalArrangement = Arrangement.spacedBy(VianSpacing.md),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(VianSpacing.xxs)) {
+                    Text(
+                        text = stringResource(R.string.update_auto_check),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = colors.onSurface,
+                    )
+                    Note(stringResource(R.string.update_auto_check_hint))
+                }
+                Switch(checked = autoCheckEnabled, onCheckedChange = null)
+            }
+        }
+        val failure = manualUpdateFailure ?: (updateOutcome as? UpdateOutcome.Failed)?.failure
+        failure?.let { Note(stringResource(updateFailureRes(it)), VianTheme.statusError) }
         when (val outcome = updateOutcome) {
-            null -> Unit
-            is UpdateOutcome.UpToDate -> VianStatusBadge(
-                text = stringResource(R.string.update_up_to_date),
-                tone = VianStatusTone.SUCCESS,
-            )
-            is UpdateOutcome.Failed -> Note(stringResource(updateFailureRes(outcome.failure)), VianTheme.statusError)
+            null, is UpdateOutcome.Failed -> Unit
+            is UpdateOutcome.UpToDate -> if (failure == null) {
+                VianStatusBadge(
+                    text = stringResource(R.string.update_up_to_date),
+                    tone = VianStatusTone.SUCCESS,
+                )
+            }
             is UpdateOutcome.Available -> {
                 val panelShape = RoundedCornerShape(VianSizing.controlCorner)
                 Column(
@@ -493,8 +533,9 @@ private fun AppUpdates(
                             stringResource(R.string.update_downloading, downloadPercent),
                             colors.primary,
                         )
+                        !canLaunchInstaller -> Note(stringResource(R.string.update_requires_parked), VianTheme.statusWarning)
                         installGate == InstallGate.READY ->
-                            VianPrimaryButton(stringResource(R.string.update_install), onDownloadAndInstall)
+                            VianPrimaryButton(stringResource(R.string.update_install), onDownloadAndInstall, enabled = checkEnabled)
                         installGate == InstallGate.PERMISSION_NEEDED -> {
                             Note(stringResource(R.string.update_gate_permission), VianTheme.statusWarning)
                             VianSecondaryButton(
@@ -507,10 +548,14 @@ private fun AppUpdates(
                 }
             }
         }
-        installMessageRes?.let {
+        installMessageRes?.takeUnless { it == R.string.update_requires_parked && !canLaunchInstaller }?.let {
             Note(
                 text = stringResource(it),
-                color = if (it == R.string.update_result_installed) VianTheme.statusSuccess else VianTheme.statusError,
+                color = when (it) {
+                    R.string.update_result_installed -> VianTheme.statusSuccess
+                    R.string.update_requires_parked -> VianTheme.statusWarning
+                    else -> VianTheme.statusError
+                },
             )
         }
     }

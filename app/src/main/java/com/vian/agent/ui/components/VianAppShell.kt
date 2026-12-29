@@ -22,6 +22,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -53,6 +54,7 @@ fun VianAppShell(
     onNavigate: (VianDestination) -> Unit,
     onCapture: (() -> Unit)? = null,
     browserReturn: VianDestination? = null,
+    updateAvailable: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     BackHandler(enabled = destination != VianDestination.Home) {
@@ -89,6 +91,7 @@ fun VianAppShell(
                             item = item,
                             selected = active == item,
                             enabled = !driveRestricted || item == VianDestination.Home || item == VianDestination.Chat,
+                            showUpdate = item == VianDestination.Settings && updateAvailable && !driveRestricted,
                             onClick = { onNavigate(item) },
                         )
                     }
@@ -129,7 +132,23 @@ fun VianAppShell(
 }
 
 @Composable
-private fun RailItem(item: VianDestination, selected: Boolean, enabled: Boolean, onClick: () -> Unit) {
+internal fun UpdateIndicator(modifier: Modifier = Modifier) {
+    val label = stringResource(R.string.update_indicator)
+    Box(
+        modifier.size(VianSizing.dotSize)
+            .background(MaterialTheme.colorScheme.primary, CircleShape)
+            .semantics { stateDescription = label },
+    )
+}
+
+@Composable
+private fun RailItem(
+    item: VianDestination,
+    selected: Boolean,
+    enabled: Boolean,
+    showUpdate: Boolean,
+    onClick: () -> Unit,
+) {
     val colors = MaterialTheme.colorScheme
     val tint = when {
         selected -> colors.primary
@@ -155,6 +174,9 @@ private fun RailItem(item: VianDestination, selected: Boolean, enabled: Boolean,
                 tint = tint,
                 modifier = Modifier.size(VianSizing.iconSize),
             )
+            if (showUpdate) {
+                UpdateIndicator(Modifier.align(Alignment.TopEnd).padding(top = VianSpacing.sm, end = VianSpacing.sm))
+            }
         }
         Text(
             text = stringResource(item.label),
