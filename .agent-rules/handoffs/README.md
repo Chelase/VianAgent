@@ -12,6 +12,8 @@
 
 ## 当前在册
 
+- [2026-12-29-vehicle-adaptation-handoff-codex.md](./2026-12-29-vehicle-adaptation-handoff-codex.md) — v1.7.0 车辆适配已发布，离车验证完成，待复核真车读取及配置启用
+
 - [2026-12-29-vehicle-status-handoff-codex.md](./2026-12-29-vehicle-status-handoff-codex.md) — 五菱星光车况读取与 v1.6.0 集成，已核对驻车读数，待验证动态状态、实际油量和跨应用确认
 
 - [2026-11-14-browser-open-handoff.md](./2026-11-14-browser-open-handoff.md) — `browser_open` 落地（Phase 4）：Agent 可自己开新页，模拟器端到端已实测，缺真机复测
