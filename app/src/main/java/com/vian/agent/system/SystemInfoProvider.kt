@@ -35,21 +35,12 @@ interface SystemInfoReader {
 }
 
 /**
- * 电池瞬时状态。字段为 null 表示本次读取不可用（无广播、字段缺失），UI 渲染「不可用」，
- * 与「确实在放电」的 false 区分。
+ * Android 设备电池快照。只描述设备自身，不能用于推断动力电池电量或充电状态。
  */
 data class BatterySnapshot(
     val levelPercent: Int?,
     val charging: Boolean?,
 ) {
-    /**
-     * 真车的动力电池 SOC 只在 VHAL 里（五菱星光 `dumpsys battery` 恒 0，见
-     * `system/vehicle/VehicleBattery.kt`），所以 VHAL 读到就覆盖系统广播值；
-     * VHAL 读不到才保留广播值，两条都没有仍是 null → 界面"不可用"。
-     */
-    fun withVehicleLevel(vehicleLevelPercent: Int?): BatterySnapshot =
-        if (vehicleLevelPercent == null) this else copy(levelPercent = vehicleLevelPercent)
-
     companion object {
         /**
          * 纯函数：从 ACTION_BATTERY_CHANGED 的关键字段解析，便于无 Android 环境单测。
@@ -151,6 +142,7 @@ class SystemInfoProvider(
     private val reader: SystemInfoReader,
 ) {
     fun collect(): SystemInfo {
+        val automotive = reader.isAutomotive()
         return SystemInfo(
             androidVersion = safeValue(reader.androidVersion()),
             sdkInt = reader.sdkInt(),
@@ -158,9 +150,10 @@ class SystemInfoProvider(
             brand = safeValue(reader.brand()),
             model = safeValue(reader.model()),
             device = safeValue(reader.device()),
-            isAutomotive = reader.isAutomotive(),
+            isAutomotive = automotive,
             networkTransport = reader.networkTransport(),
-            battery = reader.battery(),
+            // 车机上的系统电池广播可能恒为 0 或报告占位充电状态。车辆读数由 VehicleStatus 提供。
+            battery = if (automotive) BatterySnapshot(null, null) else reader.battery(),
         )
     }
 

@@ -6,106 +6,222 @@ import android.car.hardware.CarPropertyValue
 import android.car.hardware.property.CarPropertyManager
 import android.content.Context
 import android.content.pm.PackageManager
+import android.os.SystemClock
 import com.vian.agent.core.tools.DegradeStatus
+import com.vian.agent.system.Capabilities
+import java.util.concurrent.atomic.AtomicReference
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
-/**
- * 真车 / 真模拟器的车辆属性读取。
- *
- * 编译期走 `useLibrary("android.car")`（官方样例同款），运行期一律探测：
- * 没有 Car 服务、没有该权限、本机 VHAL 没这个属性、OEM 改了签名——
- * 全部返回结构化 `Missing`，不抛异常也不编造数值。
- */
+/** 只读取全车属性。系统服务及权限在运行时探测，不可用时保留原因。 */
 class AndroidVehicleReader(
     context: Context,
 ) : VehicleReader, AutoCloseable {
 
     private val appContext = context.applicationContext
-    private var car: Car? = null
-    private var propertyManager: CarPropertyManager? = null
-    private var connectionAttempted = false
+    private val hasCarApi by lazy { Capabilities.detect(appContext).hasCarApi }
+    private val car = AtomicReference<Car?>()
+    private val connectLock = Mutex()
+    private var retryAfterMs = 0L
+    private var demo: Boolean? = null
+    @Volatile private var closed = false
 
-    override suspend fun read(spec: VehiclePropertySpec): VehicleReading = withContext(Dispatchers.IO) {
-        deniedByPermission(spec)?.let { return@withContext it }
-        val propertyId = resolvePropertyId(spec)
-            ?: return@withContext VehicleReading.Missing(
-                DegradeStatus.Unsupported,
-                "本机未定义车辆属性 ${spec.name}",
-            )
-        val manager = connectPropertyManager()
-            ?: return@withContext VehicleReading.Missing(DegradeStatus.NoVhal, "Car 服务不可用")
-
-        runCatching { manager.getProperty<Any>(propertyId, AREA_GLOBAL)?.value }
-            .fold(
-                onSuccess = { value -> describe(value, spec.name) },
-                onFailure = { error ->
-                    VehicleReading.Missing(statusFor(error), "${spec.name}: ${error.javaClass.simpleName}")
-                },
-            )
+    /** 供上层选择厂商只读接口。连接尚未就绪时不缓存结论。 */
+    suspend fun isDemoVehicle(): Boolean = withContext(Dispatchers.IO) {
+        try {
+            hasCarApi && connect()?.isDemo == true
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            false
+        } catch (_: LinkageError) {
+            false
+        }
     }
 
-    private fun describe(value: Any?, propertyName: String): VehicleReading = when (value) {
-        null -> VehicleReading.Missing(DegradeStatus.NoVhal, "$propertyName 当前无值")
-        is Number -> VehicleReading.Number(value.toDouble())
-        is String -> VehicleReading.Text(value)
-        is Boolean -> VehicleReading.Number(if (value) 1.0 else 0.0)
-        else -> VehicleReading.Missing(
-            DegradeStatus.Unsupported,
-            "$propertyName 返回类型 ${value.javaClass.simpleName} 本期不解析",
-        )
+    override suspend fun read(spec: VehiclePropertySpec): VehicleReading = withSource(spec.name) { source ->
+        readStandardProperty(source.isDemo, spec.name) {
+            deniedByPermission(spec)?.let { return@readStandardProperty it }
+            val id = spec.id ?: resolvePropertyId(spec.name)
+                ?: return@readStandardProperty VehicleReading.Missing(DegradeStatus.Unsupported, "本机未定义 ${spec.name}")
+            source.manager.readGlobal(spec.name, id)
+        }
+    }
+
+    /** 厂商信号只接受固定枚举，且必须与本机框架的属性名和 ID 同时吻合。 */
+    internal suspend fun readSgmw(signal: SgmwSignal): VehicleReading = withSource(signal.name) { source ->
+        if (source.isDemo && resolvePropertyId(signal.name) == signal.id) {
+            source.manager.readGlobal(signal.name, signal.id)
+        } else {
+            VehicleReading.Missing(DegradeStatus.Unsupported, "本机未确认 SGMW 属性 ${signal.name}")
+        }
+    }
+
+    private suspend fun withSource(name: String, operation: (Source) -> VehicleReading): VehicleReading =
+        withContext(Dispatchers.IO) {
+            try {
+                if (!hasCarApi) return@withContext VehicleReading.Missing(DegradeStatus.NoVhal, "本机无 Car API")
+                val source = connect()
+                    ?: return@withContext VehicleReading.Missing(DegradeStatus.NoVhal, "Car 服务不可用")
+                operation(source)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: LinkageError) {
+                VehicleReading.Missing(DegradeStatus.Unsupported, "$name: ${error.javaClass.simpleName}")
+            } catch (error: Exception) {
+                VehicleReading.Missing(statusFor(error), "$name: ${error.javaClass.simpleName}")
+            }
+        }
+
+    private fun CarPropertyManager.readGlobal(name: String, id: Int): VehicleReading {
+        val sample = try {
+            getProperty<Any>(id, AREA_GLOBAL)
+        } catch (_: NoSuchMethodError) {
+            // 部分旧版 car-lib 只公开带类型参数的重载。按本机属性配置取类型，不猜测厂商编码。
+            val type = getCarPropertyConfig(id)?.propertyType
+                ?: return VehicleReading.Missing(DegradeStatus.Unsupported, "$name 缺少属性配置")
+            getProperty(type, id, AREA_GLOBAL)
+        } ?: return VehicleReading.Missing(DegradeStatus.NoVhal, "$name 当前无值")
+        return decodeVehicleProperty(
+            name, sample.status, sample.timestamp, SystemClock.elapsedRealtimeNanos(),
+        ) { sample.value }
     }
 
     private fun deniedByPermission(spec: VehiclePropertySpec): VehicleReading? {
         val permission = spec.permission
-        if (permission.isBlank()) return null
-        val granted = appContext.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
-        return if (granted) {
-            null
-        } else {
-            VehicleReading.Missing(DegradeStatus.PermissionDenied, "未授予 $permission")
+        if (permission.isBlank() || appContext.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED) {
+            return null
         }
+        // 例如老车机只提供签名级里程权限，不能提示用户授予本机不存在的权限。
+        try {
+            appContext.packageManager.getPermissionInfo(permission, 0)
+        } catch (_: PackageManager.NameNotFoundException) {
+            return VehicleReading.Missing(
+                DegradeStatus.Unsupported,
+                "本机不提供 ${spec.name} 所需的 $permission",
+            )
+        }
+        return VehicleReading.Missing(DegradeStatus.PermissionDenied, "未授予 $permission")
     }
 
-    /**
-     * 属性 id 优先取定义文件里的 `id`（vendor 扩展属性必须显式给）；
-     * 否则按名字反射 AOSP 常量表。用反射不是为了绕开 useLibrary，
-     * 而是因为 OEM 会在自己的 VHAL 上增删属性——编译期常量表覆盖不了这种差异。
-     */
-    private fun resolvePropertyId(spec: VehiclePropertySpec): Int? {
-        spec.id?.let { return it }
-        return runCatching {
-            VehiclePropertyIds::class.java.getField(spec.name).getInt(null)
-        }.getOrNull()
-    }
+    private fun resolvePropertyId(name: String): Int? = runCatching {
+        VehiclePropertyIds::class.java.getField(name).getInt(null)
+    }.getOrNull()
 
-    private fun connectPropertyManager(): CarPropertyManager? {
-        propertyManager?.let { return it }
-        if (connectionAttempted) return null
-        connectionAttempted = true
-        val connected = runCatching {
-            Car.createCar(appContext)?.also { instance ->
-                propertyManager = instance.getCarManager(Car.PROPERTY_SERVICE) as? CarPropertyManager
+    private class Source(val manager: CarPropertyManager, val isDemo: Boolean)
+
+    /** 仅在读时重连，一次查询的多个字段共用连接。不能跨 Car 服务重启缓存 manager。 */
+    private suspend fun connect(): Source? = connectLock.withLock {
+        if (closed) return null
+        var current = car.get()
+        if (current?.isConnected != true) {
+            val now = SystemClock.elapsedRealtime()
+            if (now < retryAfterMs) return null
+            retryAfterMs = now + RETRY_MS
+            disconnect()
+            demo = null
+            current = Car.createCar(appContext, null, CONNECT_WAIT_MS) { instance, ready ->
+                if (!ready && car.compareAndSet(instance, null)) {
+                    runCatching { instance.disconnect() }
+                }
             }
-        }.getOrNull()
-        car = connected
-        return propertyManager
+            car.set(current)
+            // 页面退出可能发生在 createCar 等待服务期间；close 不在主线程等这把锁。
+            if (closed) {
+                disconnect()
+                return null
+            }
+            if (current?.isConnected != true) return null
+        }
+        val manager = current.getCarManager(Car.PROPERTY_SERVICE) as? CarPropertyManager ?: return null
+        if (demo == null) {
+            val make = manager.identity(VehiclePropertyIds.INFO_MAKE)
+            val model = manager.identity(VehiclePropertyIds.INFO_MODEL)
+            // 厂牌与车型是静态属性。没读到时留待下次重新检查。
+            demo = when {
+                isDemoIdentity(make, model) -> true
+                make != null && model != null -> false
+                else -> null
+            }
+        }
+        Source(manager, demo == true)
+    }
+
+    private fun CarPropertyManager.identity(id: Int): String? = try {
+        val value = getProperty(String::class.java, id, AREA_GLOBAL)
+        if (value?.status == CarPropertyValue.STATUS_AVAILABLE) {
+            value.value?.takeIf { it.isNotBlank() }
+        } else null
+    } catch (_: RuntimeException) {
+        // 某些厂商只开放部分标准属性，不能因此屏蔽其他可用信号。
+        null
     }
 
     private fun statusFor(error: Throwable): DegradeStatus = when (error) {
         is SecurityException -> DegradeStatus.PermissionDenied
         is UnsupportedOperationException, is NoSuchFieldException, is IllegalArgumentException -> DegradeStatus.Unsupported
-        is NoSuchMethodError, is NoClassDefFoundError -> DegradeStatus.Unsupported
         else -> DegradeStatus.NoVhal
     }
 
     override fun close() {
-        runCatching { car?.disconnect() }
-        car = null
-        propertyManager = null
+        closed = true
+        disconnect()
+    }
+
+    private fun disconnect() {
+        runCatching { car.getAndSet(null)?.disconnect() }
     }
 
     private companion object {
         const val AREA_GLOBAL = 0
+        const val CONNECT_WAIT_MS = 500L
+        const val RETRY_MS = 2_000L
     }
 }
+
+/** AOSP DefaultConfig 中的演示身份。不能仅凭满电、满油、零速或零里程推断。 */
+internal fun isDemoIdentity(make: String?, model: String?): Boolean =
+    make?.trim().equals("Toy Vehicle", ignoreCase = true) ||
+        model?.trim().equals("Speedy Model", ignoreCase = true)
+
+/** 原始属性和派生值共用这个入口，不允许上层绕过演示车辆检查。 */
+internal inline fun readStandardProperty(isDemo: Boolean, name: String, read: () -> VehicleReading): VehicleReading =
+    if (isDemo) {
+        VehicleReading.Missing(DegradeStatus.NoVhal, "检测到 AOSP 演示车辆，已忽略标准 VHAL 的 $name")
+    } else read()
+
+/** 非 AVAILABLE 时 value 可能是旧值、零值或访问即抛错，必须先看状态。 */
+internal inline fun decodeVehicleProperty(
+    name: String,
+    status: Int,
+    timestampNanos: Long,
+    nowNanos: Long,
+    readValue: () -> Any?,
+): VehicleReading {
+    if (status != CarPropertyValue.STATUS_AVAILABLE) {
+        return VehicleReading.Missing(DegradeStatus.NoVhal, "$name 当前不可用 (status=$status)")
+    }
+    // 只对连续上报的速度限时，挡位和驻车制动仅在变化时更新，时间戳可能很早。
+    if (name == "PERF_VEHICLE_SPEED" &&
+        (timestampNanos <= 0 || nowNanos - timestampNanos !in 0L..MAX_SPEED_AGE_NANOS)
+    ) {
+        return VehicleReading.Missing(DegradeStatus.NoVhal, "车速采样时间异常或已过期")
+    }
+    return when (val value = readValue()) {
+        null -> VehicleReading.Missing(DegradeStatus.NoVhal, "$name 当前无值")
+        is Number -> value.toDouble().takeIf { it.isFinite() }?.let { VehicleReading.Number(it) }
+            ?: VehicleReading.Missing(DegradeStatus.Unsupported, "$name 数值异常")
+        is String -> VehicleReading.Text(value)
+        is Boolean -> if (name == "PARKING_BRAKE_ON") {
+            VehicleReading.Number(if (value) 1.0 else 0.0)
+        } else {
+            VehicleReading.Missing(DegradeStatus.Unsupported, "$name 返回了意外的布尔值")
+        }
+        else -> VehicleReading.Missing(DegradeStatus.Unsupported, "$name 返回类型 ${value.javaClass.simpleName} 不支持")
+    }
+}
+
+private const val MAX_SPEED_AGE_NANOS = 5_000_000_000L

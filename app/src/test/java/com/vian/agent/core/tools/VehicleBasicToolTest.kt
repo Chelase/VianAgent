@@ -3,8 +3,10 @@ package com.vian.agent.core.tools
 import com.vian.agent.system.vehicle.FakeVehicleReader
 import com.vian.agent.system.vehicle.UnavailableVehicleReader
 import com.vian.agent.system.vehicle.VehiclePropertyAllowlist
+import com.vian.agent.system.vehicle.VehiclePropertySpec
 import com.vian.agent.system.vehicle.VehicleReading
 import com.vian.agent.system.vehicle.VehicleReader
+import com.vian.agent.system.vehicle.VehicleSupplement
 import java.io.File
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonArray
@@ -45,8 +47,118 @@ class VehicleBasicToolTest {
 
         val fields = fieldsOf(tool.execute(buildJsonObject { }))
 
-        assertEquals(allowlist.readable.size, fields.size)
+        assertEquals(
+            allowlist.names + setOf("BATTERY_PERCENT", "FUEL_LITERS", "FUEL_PERCENT", "RANGE_KM", "SPEED_KMH", "MOTION_STATE"),
+            fields.keys,
+        )
         assertFalse("特权字段不该出现", fields.containsKey("TIRE_PRESSURE"))
+    }
+
+    @Test
+    fun supplementalFieldsAreOnlyAdvertisedWhenSourceSupportsThem() = runTest {
+        val ordinary = VehicleBasicTool(allowlist, UnavailableVehicleReader())
+        assertFalse(ordinary.description.contains("EV_RANGE_KM"))
+        val fields = fieldsOf(ordinary.execute(buildJsonObject { putJson("fields", "EV_RANGE_KM", "FUEL_RANGE_KM") }))
+        assertEquals("unsupported", statusOf(fields, "EV_RANGE_KM"))
+        assertEquals("unsupported", statusOf(fields, "FUEL_RANGE_KM"))
+        val extra = object : VehicleReader, VehicleSupplement {
+            override suspend fun read(spec: VehiclePropertySpec): VehicleReading =
+                error("分项续航和电量百分比应直接取自厂商数据")
+
+            override suspend fun supplemental(name: String): VehicleReading = when (name) {
+                "EV_RANGE_KM" -> VehicleReading.Number(40.0)
+                "FUEL_RANGE_KM" -> VehicleReading.Number(0.0)
+                "BATTERY_PERCENT" -> VehicleReading.Number(60.0)
+                else -> error("禁止透传未注册字段 $name")
+            }
+        }
+        val tool = VehicleBasicTool(allowlist, extra)
+        assertTrue(tool.description.contains("EV_RANGE_KM[km]"))
+        assertTrue(tool.description.contains("FUEL_RANGE_KM[km]"))
+        val result = fieldsOf(tool.execute(buildJsonObject {
+            putJson("fields", "BATTERY_PERCENT", "EV_RANGE_KM", "FUEL_RANGE_KM", "NOT_ALLOWED")
+        }))
+        assertEquals("60.0", valueOf(result, "BATTERY_PERCENT"))
+        assertEquals("40.0", valueOf(result, "EV_RANGE_KM"))
+        assertEquals("0.0", valueOf(result, "FUEL_RANGE_KM"))
+        assertEquals("unsupported", statusOf(result, "NOT_ALLOWED"))
+    }
+
+    @Test
+    fun rawAndDerivedFieldsUseOneReadingPerSourceAndQuery() = runTest {
+        val calls = mutableListOf<String>()
+        val reader = object : VehicleReader {
+            override suspend fun read(spec: VehiclePropertySpec): VehicleReading.Number {
+                calls += spec.name
+                return VehicleReading.Number(
+                    when (spec.name) {
+                        "FUEL_LEVEL" -> 12500.0
+                        "INFO_FUEL_CAPACITY" -> 50000.0
+                        "PERF_VEHICLE_SPEED" -> -10.0
+                        "EV_BATTERY_LEVEL" -> 7500.0
+                        "EV_CURRENT_BATTERY_CAPACITY" -> 10000.0
+                        "RANGE_REMAINING" -> 325500.0
+                        else -> error("多读了 ${spec.name}")
+                    },
+                )
+            }
+        }
+        val tool = VehicleBasicTool(allowlist, reader)
+        val query = buildJsonObject {
+            putJson(
+                "fields", "fuel_liters", "FUEL_PERCENT", "FUEL_LEVEL", "PERF_VEHICLE_SPEED", "MOTION_STATE",
+                "SPEED_KMH", "EV_BATTERY_LEVEL", "BATTERY_PERCENT", "RANGE_KM",
+            )
+        }
+        val fields = fieldsOf(tool.execute(query))
+        assertEquals("12.5", valueOf(fields, "FUEL_LITERS"))
+        assertEquals("25.0", valueOf(fields, "FUEL_PERCENT"))
+        assertEquals("12500.0", valueOf(fields, "FUEL_LEVEL"))
+        assertEquals("-10.0", valueOf(fields, "PERF_VEHICLE_SPEED"))
+        assertEquals("36.0", valueOf(fields, "SPEED_KMH"))
+        assertEquals("moving", valueOf(fields, "MOTION_STATE"))
+        assertEquals("7500.0", valueOf(fields, "EV_BATTERY_LEVEL"))
+        assertEquals("75.0", valueOf(fields, "BATTERY_PERCENT"))
+        assertEquals("325.5", valueOf(fields, "RANGE_KM"))
+        assertEquals(6, calls.size)
+        assertEquals(6, calls.distinct().size)
+        tool.execute(query)
+        assertEquals(12, calls.size)
+    }
+
+    @Test
+    fun missingSpeedAndInvalidNumbersStayUnavailable() = runTest {
+        val reader = FakeVehicleReader(
+            mapOf(
+                "PERF_VEHICLE_SPEED" to VehicleReading.Missing(DegradeStatus.PermissionDenied),
+                "GEAR_SELECTION" to VehicleReading.Number(4.0),
+                "FUEL_LEVEL" to VehicleReading.Number(Double.NaN),
+                "PERF_ODOMETER" to VehicleReading.Number(-1.0),
+            ),
+        )
+        val fields = fieldsOf(VehicleBasicTool(allowlist, reader).execute(buildJsonObject {}))
+        assertEquals("permission_denied", statusOf(fields, "SPEED_KMH"))
+        assertEquals("permission_denied", statusOf(fields, "MOTION_STATE"))
+        listOf("PERF_ODOMETER", "FUEL_LEVEL", "FUEL_LITERS", "FUEL_PERCENT").forEach {
+            assertEquals("unsupported", statusOf(fields, it))
+            assertFalse((fields[it] as JsonObject).containsKey("value"))
+        }
+    }
+
+    @Test
+    fun configuredBatteryPercentIsNeverLabelledAsWattHours() = runTest {
+        val custom = VehiclePropertyAllowlist.parse(
+            """{"battery_level_unit":"percent","properties":[
+                {"name":"EV_BATTERY_LEVEL","category":"ENERGY_MANAGEMENT","permission":"p",
+                "protection":"dangerous","access":"read","unit":"Wh","description":"剩余电量"}
+            ]}""",
+        )
+        val reader = FakeVehicleReader(mapOf("EV_BATTERY_LEVEL" to VehicleReading.Number(65.0)))
+        val tool = VehicleBasicTool(custom, reader)
+        val fields = fieldsOf(tool.execute(buildJsonObject {}))
+        assertTrue(tool.description.contains("EV_BATTERY_LEVEL[%]"))
+        assertEquals("%", ((fields["EV_BATTERY_LEVEL"] as JsonObject)["unit"] as JsonPrimitive).content)
+        assertEquals("65.0", valueOf(fields, "BATTERY_PERCENT"))
     }
 
     @Test

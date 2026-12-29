@@ -67,6 +67,8 @@ import com.vian.agent.system.CarUxRestrictionsReader
 import com.vian.agent.system.DriveRestriction
 import com.vian.agent.system.DriveUxDiagnostics
 import com.vian.agent.system.SystemInfoProvider
+import com.vian.agent.system.vehicle.VehicleMotion
+import com.vian.agent.ui.state.rememberVehicleSession
 import com.vian.agent.system.capture.ScreenCapture
 import com.vian.agent.system.update.ApkInstaller
 import com.vian.agent.system.update.AppVersionReader
@@ -252,13 +254,16 @@ private fun VianAgentApp(
         val voiceState by voiceController.state.collectAsStateWithLifecycle()
         val voiceSettings by voiceSettingsStore.settings.collectAsStateWithLifecycle()
         val wakePending by wakeRequested.collectAsStateWithLifecycle()
-        // 预览开关把"未知"也当成明确状态，否则遮罩都出来了状态行还写着未知
-        val driveRestricted = driveRestrictionPreview || restriction == DriveRestriction.RESTRICTED
-        val driveStateKnown = driveRestrictionPreview || restriction != DriveRestriction.UNKNOWN
+        val vehicle = rememberVehicleSession()
+        val motion = vehicle.status.motion
+        // 系统限制始终生效。额外保护标准服务停在演示状态、实际车辆已移动的情况。
+        val driveRestricted = driveRestrictionPreview || restriction == DriveRestriction.RESTRICTED ||
+            motion == VehicleMotion.Moving
+        val canResumeQueuedUrl = !driveRestricted && motion == VehicleMotion.Parked
         LaunchedEffect(destination) { voiceController.refreshAvailability() }
         val systemInfo = remember { systemInfoProvider.collect() }
         val context = LocalContext.current
-        val runtime = remember { AgentRuntime(context) }
+        val runtime = remember(vehicle) { AgentRuntime(context, vehicle.reader, vehicle.allowlist) }
         val permissionLauncher = rememberLauncherForActivityResult(
             ActivityResultContracts.RequestPermission(),
         ) { granted ->
@@ -323,8 +328,8 @@ private fun VianAgentApp(
         // 这里只负责切页——真正加载由浏览器页做（那边才有 WebView）。
         // 不在这里取走 queuedUrl，否则浏览器页就拿不到它，页面不会打开。
         val queuedUrl by browserViewModel.queuedUrl.collectAsStateWithLifecycle()
-        LaunchedEffect(queuedUrl, driveRestricted) {
-            if (queuedUrl == null || driveRestricted) return@LaunchedEffect
+        LaunchedEffect(queuedUrl, canResumeQueuedUrl) {
+            if (queuedUrl == null || !canResumeQueuedUrl) return@LaunchedEffect
             returnDestination = Destination.Chat
             destination = Destination.Browser
         }
@@ -394,7 +399,8 @@ private fun VianAgentApp(
                                     voiceState = voiceState,
                                     agentName = voiceSettings.agentName,
                                     driveRestricted = driveRestricted,
-                                    driveStateKnown = driveStateKnown,
+                                    vehicleStatus = vehicle.status,
+                                    onVehiclePermissionClick = vehicle.requestPermissions,
                                     onChatClick = { destination = Destination.Chat },
                                     onVoiceClick = {
                                         destination = Destination.Chat
@@ -405,6 +411,7 @@ private fun VianAgentApp(
                                     systemInfo = systemInfo,
                                     wakePhrases = WakeWordPhrases.build(voiceSettings.agentName, voiceSettings.wakeVariants),
                                     driveDiagnostics = driveDiagnostics,
+                                    vehicleStatus = vehicle.status,
                                     onBackClick = { destination = Destination.Settings },
                                 )
                                 Destination.Browser -> BrowserScreen(
@@ -416,7 +423,7 @@ private fun VianAgentApp(
                                         pendingUrlNewTab = false
                                     },
                                     showReturnToChat = returnDestination == Destination.Chat,
-                                    driveRestricted = driveRestricted,
+                                    driveRestricted = !canResumeQueuedUrl,
                                     onCapture = onCapture,
                                     onAskAiAboutPage = { prompt ->
                                         pendingChatPrompt = prompt

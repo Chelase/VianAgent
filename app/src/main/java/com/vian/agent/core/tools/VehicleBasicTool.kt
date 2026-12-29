@@ -1,9 +1,9 @@
 package com.vian.agent.core.tools
 
-import com.vian.agent.system.vehicle.VehiclePropertySpec
 import com.vian.agent.system.vehicle.VehiclePropertyAllowlist
 import com.vian.agent.system.vehicle.VehicleReading
 import com.vian.agent.system.vehicle.VehicleReader
+import com.vian.agent.system.vehicle.VehicleStatusReader
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -15,26 +15,33 @@ import kotlinx.serialization.json.put
  *
  * 刻意不做成 CarToolForge 那种按数据类型泛型展开的 `getStringProperty` /
  * `setIntProperty` 工具族——那会把"选哪个工具"的负担压给模型（他们自述需要
- * >20B 模型才好用）。可用字段完全由 allowlist 决定，改字段不改代码。
+ * >20B 模型才好用）。原始字段受 allowlist 限制，派生值复用主页的换算规则。
  */
 class VehicleBasicTool(
-    private val allowlist: VehiclePropertyAllowlist,
-    private val reader: VehicleReader,
+    allowlist: VehiclePropertyAllowlist,
+    reader: VehicleReader,
 ) : Tool {
+    private val status = VehicleStatusReader(reader, allowlist)
     override val name: String = "vehicle_basic"
     override val version: Int = 1
     override val category: String = "car-property"
     override val permission: ToolPermission = ToolPermission.Auto
 
     override val description: String = buildString {
-        append("读取车辆只读状态，返回带单位的结构化字段。当前可用字段：")
-        if (allowlist.readable.isEmpty()) {
+        append("实时查询车况。优先使用电量 BATTERY_PERCENT、油量 FUEL_LITERS/FUEL_PERCENT、")
+        append("总里程 PERF_ODOMETER、续航 RANGE_KM、车速 SPEED_KMH 和 MOTION_STATE")
+        append("（parked 驻车，moving 行驶中，stopped 静止但未确认驻车）。")
+        if ("EV_RANGE_KM" in status.units) {
+            append("查续航时同时查纯电 EV_RANGE_KM 和燃油 FUEL_RANGE_KM，分开报告，不相加或换算成油量。")
+        }
+        append("当前可用字段：")
+        if (status.units.isEmpty()) {
             append("（无）")
         } else {
-            allowlist.readable.forEach { spec ->
-                append(spec.name)
+            status.units.forEach { (name, unit) ->
+                append(name)
                 append("[")
-                append(spec.unit ?: "无单位")
+                append(unit ?: "无单位")
                 append("] ")
             }
         }
@@ -50,7 +57,7 @@ class VehicleBasicTool(
                     "fields",
                     buildJsonObject {
                         put("type", "array")
-                        put("description", "可选；省略则返回全部可用字段。可选值：${allowlist.names.sorted()}")
+                        put("description", "可选；省略则返回全部可用字段。可选值：${status.units.keys.sorted()}")
                         put("items", buildJsonObject { put("type", "string") })
                     },
                 )
@@ -59,14 +66,10 @@ class VehicleBasicTool(
     }
 
     override suspend fun execute(args: JsonObject): ToolResult {
+        val readings = status.readFields(requestedNames(args))
         val fields = buildJsonObject {
-            requestedNames(args).forEach { rawName ->
-                val spec = allowlist.spec(rawName)
-                if (spec == null) {
-                    put(rawName, degradedField(DegradeStatus.Unsupported, "不在 allowlist 中（可能是写属性或需平台签名）"))
-                } else {
-                    put(rawName, readOne(spec))
-                }
+            readings.forEach { (name, reading) ->
+                put(name, field(reading, status.units[name]))
             }
         }
         return ToolResult.Ok(fields)
@@ -78,20 +81,20 @@ class VehicleBasicTool(
             ?.map { it.uppercase() }
             ?.distinct()
             .orEmpty()
-        return if (requested.isEmpty()) allowlist.readable.map { it.name } else requested
+        return if (requested.isEmpty()) status.units.keys.toList() else requested
     }
 
-    private suspend fun readOne(spec: VehiclePropertySpec): JsonObject = when (val reading = reader.read(spec)) {
+    private fun field(reading: VehicleReading, unit: String?): JsonObject = when (reading) {
         is VehicleReading.Number -> buildJsonObject {
             put("status", "ok")
             put("value", reading.value)
-            spec.unit?.let { put("unit", it) }
+            unit?.let { put("unit", it) }
         }
 
         is VehicleReading.Text -> buildJsonObject {
             put("status", "ok")
             put("value", reading.value)
-            spec.unit?.let { put("unit", it) }
+            unit?.let { put("unit", it) }
         }
 
         is VehicleReading.Missing -> degradedField(reading.status, reading.detail)

@@ -33,6 +33,7 @@ import com.vian.agent.core.voice.WakeWordPhrases
 import com.vian.agent.system.DriveRestriction
 import com.vian.agent.system.DriveUxDiagnostics
 import com.vian.agent.system.SystemInfo
+import com.vian.agent.system.vehicle.VehicleStatus
 import com.vian.agent.ui.components.VianCard
 import com.vian.agent.ui.components.VianDataRow
 import com.vian.agent.ui.components.VianLabels
@@ -50,11 +51,12 @@ import com.vian.agent.ui.theme.VianTheme
 
 /**
  * 现代工程师只读诊断页：
- * 吸顶工具栏 + 可滚动响应式双栏/单栏布局 + 三张无冗余发丝卡片（驾驶态诊断、唤醒调试、系统与设备）。
+ * 车辆信号与系统驾驶限制单独展示，避免把允许触屏理解成车辆已驻车。
  */
 @Composable
 fun EngineerModeScreen(
     systemInfo: SystemInfo,
+    vehicleStatus: VehicleStatus,
     wakePhrases: List<String> = emptyList(),
     driveDiagnostics: DriveUxDiagnostics? = null,
     onBackClick: () -> Unit,
@@ -105,10 +107,12 @@ fun EngineerModeScreen(
                             modifier = Modifier.weight(1f),
                             verticalArrangement = Arrangement.spacedBy(VianSpacing.lg),
                         ) {
+                            VehicleSignalsCard(vehicleStatus)
                             SystemAndDeviceCard(systemInfo = systemInfo)
                         }
                     }
                 } else {
+                    VehicleSignalsCard(vehicleStatus)
                     if (driveDiagnostics != null) {
                         DriveDiagnosticsCard(diagnostics = driveDiagnostics)
                     }
@@ -116,6 +120,18 @@ fun EngineerModeScreen(
                     SystemAndDeviceCard(systemInfo = systemInfo)
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun VehicleSignalsCard(status: VehicleStatus) {
+    VianCard(modifier = Modifier.fillMaxWidth()) {
+        VianSectionHeader(title = stringResource(R.string.vehicle_readings))
+        Spacer(modifier = Modifier.height(VianSpacing.sm))
+        VianLabels.vehicleLabels(status).forEachIndexed { index, item ->
+            if (index > 0) VianRowDivider()
+            VianDataRow(item.label, item.value)
         }
     }
 }

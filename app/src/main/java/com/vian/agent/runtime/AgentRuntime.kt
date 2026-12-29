@@ -41,7 +41,7 @@ import com.vian.agent.data.store.LlmProfileStore
 import com.vian.agent.data.store.McpServerStore
 import com.vian.agent.system.llm.LlmStateMirror
 import com.vian.agent.system.AndroidSystemInfoReader
-import com.vian.agent.system.vehicle.AndroidVehicleReader
+import com.vian.agent.system.vehicle.VehicleReader
 import com.vian.agent.system.vehicle.VehiclePropertyAllowlist
 import java.io.File
 import java.util.concurrent.TimeUnit
@@ -88,7 +88,11 @@ data class RuntimeStatus(
  * 引擎不感知这一层的存在：`send()` 返回的事件流与单元测试、二期 AOC 用的是同一条，
  * 换调用方不需要改引擎（愿景原则五：能力外挂，内核不动）。
  */
-class AgentRuntime(context: Context) {
+class AgentRuntime(
+    context: Context,
+    private val vehicleReader: VehicleReader,
+    private val vehicleAllowlist: VehiclePropertyAllowlist,
+) {
 
     private val appContext = context.applicationContext
     private val llmConfigStore = LlmConfigStore(appContext)
@@ -98,8 +102,6 @@ class AgentRuntime(context: Context) {
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(60, TimeUnit.SECONDS)
         .build()
-
-    private val vehicleAllowlist: VehiclePropertyAllowlist = VehiclePropertyAllowlist.parseAsset(appContext)
 
     private var skillRegistry: SkillRegistry = SkillRegistry.parseAll(AssetSkillLoader(appContext).load())
     private var toolSystem: ToolSystem = ToolSystem()
@@ -142,7 +144,7 @@ class AgentRuntime(context: Context) {
         val toolOutputDir = File(appContext.filesDir, "tool-output")
         val localTools: List<Tool> = listOf(
             SystemInfoTool(AndroidSystemInfoReader(appContext)),
-            VehicleBasicTool(vehicleAllowlist, AndroidVehicleReader(appContext)),
+            VehicleBasicTool(vehicleAllowlist, vehicleReader),
             // shell 只放免确认的只读诊断命令；名单外一律走确认，未注入确认器即拒。
             // pm/cmd/am 等调度器不黑名单：查隐藏模块、启用隐藏功能要靠它们，
             // 车辆硬件动作另有 VehicleHardware 硬禁令兜底。

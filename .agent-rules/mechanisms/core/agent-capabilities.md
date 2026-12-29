@@ -325,14 +325,8 @@ user → assistant(tool_calls, 空 content) → tool → assistant(最终答案)
 4. 插件系统必须有安全沙箱，不能访问 Agent 核心数据。
 5. 驾驶模式下 Agent 优先使用语音交互。
 6. 引擎事件流契约固定为 `Started → Token* → Completed | Failed`：失败以事件形式产出、不向调用方抛异常；Step 3/5/6 只能在流上增加事件类型，不得改动既有语义。`core/llm` 与 `core/engine` 禁止 import `android.*`，否则"无头可驱动"这条验收失效。
-7. **动力电池电量不能直接当百分比用**。AOSP 的 `EV_BATTERY_LEVEL` 单位是 Wh（模拟器实测 150000.0），
-   SOC 必须 `剩余能量 / 容量` 自己算；分母优先 `EV_CURRENT_BATTERY_CAPACITY`（实测可读），
-   `INFO_EV_BATTERY_CAPACITY` 兜底——AOSP 里**没有** `EV_BATTERY_CAPACITY` 这个常量名（那是 VHAL 侧属性名）。
-   部分厂商直接把百分比塞进 `EV_BATTERY_LEVEL`，所以口径是 `vehicle_properties.json` 的
-   `battery_level_unit` 键（`wh` / `percent`），不是代码常量；换车型改数据即可。
-   算不出来一律返回 null 并带 `DegradeStatus`，界面显示"不可用（原因）"——
-   车机 `dumpsys battery` 恒 `level 0`，把 `BatteryManager` 的 0 当真值显示属于界面说谎（五菱星光实测 bug）。
-   `EV_BATTERY_DISPLAY_UNITS` 的取值语义未在官方文档核实（本机无外网），因此不据它自动判口径。
+7. **每次查车况都调用 `vehicle_basic`**。电量优先查 `BATTERY_PERCENT`。标准电量按单位换算，五菱演示身份下只接受已核对的厂商信号。
+   车机系统电池、历史回答和演示车辆数据不能补全车况。具体字段与判断见[车辆状态](../platform/vehicle-status.md)。
 
 ## 维护方式
 

@@ -94,6 +94,15 @@ class SystemInfoProviderTest {
     }
 
     @Test
+    fun automotive_doesNotReportDeviceBatteryAsVehicleCharge() {
+        for (broadcast in listOf(BatterySnapshot(0, false), BatterySnapshot(100, true))) {
+            val info = SystemInfoProvider(FakeReader(automotive = true, batterySnapshot = broadcast)).collect()
+            assertNull(info.battery.levelPercent)
+            assertNull(info.battery.charging)
+        }
+    }
+
+    @Test
     fun collect_batteryDefaultsToUnavailableWithoutReaderData() {
         val info = SystemInfoProvider(FakeReader()).collect()
 

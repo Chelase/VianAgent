@@ -1,0 +1,20 @@
+<resources>
+    <string name="vehicle_readings">Vehicle signals</string>
+    <string name="vehicle_permission_action">Allow vehicle data access</string>
+    <string name="vehicle_stopped">Stopped, park unconfirmed</string>
+    <string name="vehicle_speed">Speed</string>
+    <string name="vehicle_fuel">Fuel</string>
+    <string name="vehicle_odometer">Odometer</string>
+    <string name="vehicle_range">Range</string>
+    <string name="vehicle_ev_range">Electric range</string>
+    <string name="vehicle_fuel_range">Fuel range</string>
+    <string name="vehicle_percent">%1$d%%</string>
+    <string name="vehicle_fuel_liters">%1$.1f L</string>
+    <string name="vehicle_fuel_combined">%1$s · %2$s</string>
+    <string name="vehicle_distance_km">%1$.1f km</string>
+    <string name="vehicle_speed_kmh">%1$.1f km/h</string>
+    <string name="vehicle_speed_crawling">&lt;0.1 km/h</string>
+    <string name="vehicle_access_denied">Access denied</string>
+    <string name="vehicle_no_signal">No signal</string>
+    <string name="vehicle_unsupported">No valid data</string>
+</resources>

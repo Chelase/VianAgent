@@ -20,7 +20,8 @@ class SystemInfoTool(
     override val permission: ToolPermission = ToolPermission.Auto
 
     override val description: String =
-        "读取车机系统信息：android_version、sdk_int、manufacturer、brand、model、device、is_automotive、network_transport。无需参数，全部只读。"
+        "读取车机系统信息：android_version、sdk_int、manufacturer、brand、model、device、is_automotive、network_transport。无需参数，全部只读。" +
+            "车辆电量、油量、里程和行驶状态请用 vehicle_basic，不要根据设备信息推断车况。"
 
     override val inputSchema: JsonObject = buildJsonObject {
         put("type", "object")

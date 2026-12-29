@@ -1,38 +1,24 @@
 package com.vian.agent.ui.state
 
-import androidx.compose.runtime.*
-import androidx.compose.ui.platform.LocalContext
-import com.vian.agent.core.tools.DegradeStatus
-import com.vian.agent.system.BatterySnapshot
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import com.vian.agent.system.SystemInfo
 import com.vian.agent.system.SystemInfoProvider
-import com.vian.agent.system.vehicle.AndroidVehicleReader
-import com.vian.agent.system.vehicle.VehicleBatteryReader
-import com.vian.agent.system.vehicle.VehiclePropertyAllowlist
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
-/** 首页使用的实时系统快照；连接和定时任务跟随调用页面释放。 */
-data class SystemSnapshot(val info: SystemInfo, val batteryStatus: DegradeStatus? = null)
-
+/** 刷新首页网络等系统信息。车况统一由宿主提供，页面不再单独建立车辆连接。 */
 @Composable
-fun rememberSystemSnapshot(provider: SystemInfoProvider, initial: SystemInfo): SystemSnapshot {
-    val context = LocalContext.current
-    // 等待首次 VHAL 合并，避免先展示车机系统广播的占位电量。
-    var snapshot by remember(provider) {
-        mutableStateOf(SystemSnapshot(initial.copy(battery = BatterySnapshot(null, null))))
-    }
-    val vehicle = remember(context) { AndroidVehicleReader(context) }
-    val reader = remember(vehicle) { VehicleBatteryReader(vehicle, VehiclePropertyAllowlist.parseAsset(context)) }
-    DisposableEffect(vehicle) { onDispose { vehicle.close() } }
-    LaunchedEffect(provider, reader) {
+fun rememberSystemSnapshot(provider: SystemInfoProvider, initial: SystemInfo): SystemInfo {
+    var snapshot by remember(provider) { mutableStateOf(initial) }
+    LaunchedEffect(provider) {
         while (true) {
-            val collected = provider.collect()
-            val battery = reader.read()
-            val merged = collected.battery.withVehicleLevel(battery.levelPercent)
-            snapshot = SystemSnapshot(
-                info = collected.copy(battery = merged),
-                batteryStatus = if (merged.levelPercent == null) battery.unavailableStatus else null,
-            )
+            snapshot = withContext(Dispatchers.IO) { provider.collect() }
             delay(5_000)
         }
     }

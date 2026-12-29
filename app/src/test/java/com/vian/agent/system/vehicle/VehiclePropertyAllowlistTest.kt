@@ -21,6 +21,34 @@ class VehiclePropertyAllowlistTest {
         assertEquals("dangerous", allowlist.spec("PERF_VEHICLE_SPEED")?.protection)
     }
 
+    @Test
+    fun vehicleReadPermissionsAndUnitsMatchTheManifestAndPropertyContract() {
+        val allowlist = VehiclePropertyAllowlist.parse(shippedAsset())
+        val manifest = File("src/main/AndroidManifest.xml").readText()
+        allowlist.readable.forEach { spec ->
+            assertTrue("Manifest 漏声明 ${spec.permission}", manifest.contains("android:name=\"${spec.permission}\""))
+        }
+        fun checkField(name: String, permission: String, unit: String?) {
+            val spec = requireNotNull(allowlist.spec(name))
+            assertEquals("android.car.permission.$permission", spec.permission)
+            assertEquals(unit, spec.unit)
+        }
+        checkField("PERF_ODOMETER", "CAR_MILEAGE_3P", "km")
+        checkField("GEAR_SELECTION", "CAR_POWERTRAIN", null)
+        checkField("PARKING_BRAKE_ON", "CAR_POWERTRAIN", null)
+        checkField("FUEL_LEVEL", "CAR_ENERGY", "mL")
+        checkField("INFO_FUEL_CAPACITY", "CAR_INFO", "mL")
+        checkField("EV_BATTERY_LEVEL", "CAR_ENERGY", "Wh")
+        checkField("EV_CURRENT_BATTERY_CAPACITY", "CAR_ENERGY", "Wh")
+        checkField("INFO_EV_BATTERY_CAPACITY", "CAR_INFO", "Wh")
+        checkField("RANGE_REMAINING", "CAR_ENERGY", "m")
+        assertEquals(
+            setOf("CAR_SPEED", "CAR_ENERGY", "CAR_MILEAGE_3P"),
+            allowlist.readable.filter { it.protection == "dangerous" }
+                .map { it.permission.substringAfterLast('.') }.toSet(),
+        )
+    }
+
     /** 写属性与特权只读属性都不该进可用集，且原因要留下来可观测。 */
     @Test
     fun writeAndPrivilegedEntriesAreSkippedWithReason() {

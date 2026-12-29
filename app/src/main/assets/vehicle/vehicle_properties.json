@@ -1,6 +1,6 @@
 {
-  "_note": "车辆属性 allowlist。唯一事实源：加减字段或换 OEM 只改本文件，不改 Kotlin。protection 来自 2026-09-27 在 Automotive 模拟器(API 35) dumpsys package permission 的实测；属性名与可读性来自 VehiclePropertyProbeTest 在同一模拟器上的实测——注意 AOSP 里没有 SPEED / ODOMETER / PERCENT_REMAINING_CHARGE 这些名字，也没有'剩余续航'这一系统属性（多为 vendor 扩展，必须显式给 id）。",
-  "_battery_level_unit_note": "EV_BATTERY_LEVEL 的口径：wh=剩余能量（AOSP 定义，模拟器实测 150000.0），必须除以容量才是 SOC；percent=厂商直接塞百分比。真车如果显示明显不对，改这一个键，不要改 Kotlin。",
+  "_note": "标准属性名、读取权限与单位参照 android.car.VehiclePropertyIds。车机是否支持、是否授权以实际读取为准。厂商扩展需要已核实的整数 id、单位与权限。",
+  "_battery_level_unit_note": "EV_BATTERY_LEVEL 标准单位 wh，换算电量百分比需要容量。仅在厂商确认直接提供百分比时改为 percent。",
   "battery_level_unit": "wh",
   "properties": [
     {
@@ -10,7 +10,25 @@
       "protection": "dangerous",
       "access": "read",
       "unit": "m/s",
-      "description": "当前车速，米每秒。0 表示静止。注意 AOSP 常量名是 PERF_VEHICLE_SPEED，不是 SPEED。"
+      "description": "有符号车速，倒车时可为负值。零速不能单独确认驻车。"
+    },
+    {
+      "name": "GEAR_SELECTION",
+      "category": "POWERTRAIN",
+      "permission": "android.car.permission.CAR_POWERTRAIN",
+      "protection": "normal",
+      "access": "read",
+      "unit": null,
+      "description": "驾驶员选择的挡位，按 VehicleGear 枚举解析。"
+    },
+    {
+      "name": "PARKING_BRAKE_ON",
+      "category": "POWERTRAIN",
+      "permission": "android.car.permission.CAR_POWERTRAIN",
+      "protection": "normal",
+      "access": "read",
+      "unit": null,
+      "description": "驻车制动是否启用，1 为启用、0 为未启用。"
     },
     {
       "name": "EV_BATTERY_LEVEL",
@@ -19,7 +37,7 @@
       "protection": "dangerous",
       "access": "read",
       "unit": "Wh",
-      "description": "动力电池当前电量，瓦时。模拟器实测返回 150000.0。百分比口径见本文件顶部的 battery_level_unit，AOSP 没有现成的百分比属性。"
+      "description": "动力电池剩余能量，按 battery_level_unit 解释。"
     },
     {
       "name": "EV_CURRENT_BATTERY_CAPACITY",
@@ -28,7 +46,7 @@
       "protection": "dangerous",
       "access": "read",
       "unit": "Wh",
-      "description": "当前可用电池容量，瓦时。模拟器实测返回 150000.0，是 SOC 换算的首选分母。"
+      "description": "动力电池当前可用容量，SOC 换算的首选分母。"
     },
     {
       "name": "INFO_EV_BATTERY_CAPACITY",
@@ -37,7 +55,34 @@
       "protection": "normal",
       "access": "read",
       "unit": "Wh",
-      "description": "电池标称容量，瓦时。EV_CURRENT_BATTERY_CAPACITY 读不到时的兜底分母；名称与权限取自 android-37 optional/android.car.jar 的常量表，尚未在模拟器 probe 过。注意 AOSP 没有 EV_BATTERY_CAPACITY 这个名字（dumpsys 里那个是 VHAL 侧属性名）。"
+      "description": "动力电池标称容量，当前可用容量缺失时用于估算。"
+    },
+    {
+      "name": "FUEL_LEVEL",
+      "category": "ENERGY_MANAGEMENT",
+      "permission": "android.car.permission.CAR_ENERGY",
+      "protection": "dangerous",
+      "access": "read",
+      "unit": "mL",
+      "description": "油箱剩余燃油体积，毫升。"
+    },
+    {
+      "name": "INFO_FUEL_CAPACITY",
+      "category": "VEHICLE_INFO",
+      "permission": "android.car.permission.CAR_INFO",
+      "protection": "normal",
+      "access": "read",
+      "unit": "mL",
+      "description": "油箱容量，毫升。"
+    },
+    {
+      "name": "RANGE_REMAINING",
+      "category": "ENERGY_MANAGEMENT",
+      "permission": "android.car.permission.CAR_ENERGY",
+      "protection": "dangerous",
+      "access": "read",
+      "unit": "m",
+      "description": "车辆估计的剩余续航距离，米。混动车可能为多种能源的综合续航。"
     },
     {
       "name": "ENV_OUTSIDE_TEMPERATURE",
@@ -46,7 +91,7 @@
       "protection": "normal",
       "access": "read",
       "unit": "celsius",
-      "description": "车外环境温度，摄氏度。模拟器实测返回 25.0。"
+      "description": "车外环境温度，摄氏度。"
     },
     {
       "name": "INFO_MODEL",
@@ -69,11 +114,11 @@
     {
       "name": "PERF_ODOMETER",
       "category": "VEHICLE_INFO",
-      "permission": "android.car.permission.CAR_POWERTRAIN",
-      "protection": "normal",
+      "permission": "android.car.permission.CAR_MILEAGE_3P",
+      "protection": "dangerous",
       "access": "read",
       "unit": "km",
-      "description": "总行驶里程，公里。实测：声明 CAR_POWERTRAIN 仍抛 SecurityException，真实所需权限未确定，暂当不可用处理。"
+      "description": "总行驶里程，公里。仅支持 CAR_MILEAGE 签名权限的车机无法为普通应用授权。"
     },
     {
       "name": "TIRE_PRESSURE",

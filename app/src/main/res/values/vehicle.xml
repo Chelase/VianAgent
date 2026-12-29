@@ -1,0 +1,20 @@
+<resources>
+    <string name="vehicle_readings">车辆信号</string>
+    <string name="vehicle_permission_action">授权读取车况</string>
+    <string name="vehicle_stopped">静止，未确认驻车</string>
+    <string name="vehicle_speed">车速</string>
+    <string name="vehicle_fuel">油量</string>
+    <string name="vehicle_odometer">总里程</string>
+    <string name="vehicle_range">剩余续航</string>
+    <string name="vehicle_ev_range">纯电续航</string>
+    <string name="vehicle_fuel_range">燃油续航</string>
+    <string name="vehicle_percent">%1$d%%</string>
+    <string name="vehicle_fuel_liters">%1$.1f L</string>
+    <string name="vehicle_fuel_combined">%1$s · %2$s</string>
+    <string name="vehicle_distance_km">%1$.1f km</string>
+    <string name="vehicle_speed_kmh">%1$.1f km/h</string>
+    <string name="vehicle_speed_crawling">&lt;0.1 km/h</string>
+    <string name="vehicle_access_denied">未授权</string>
+    <string name="vehicle_no_signal">暂无信号</string>
+    <string name="vehicle_unsupported">无有效数据</string>
+</resources>

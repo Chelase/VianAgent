@@ -43,6 +43,8 @@
     <uses-permission android:name="android.car.permission.CAR_EXTERIOR_ENVIRONMENT" />
     <uses-permission android:name="android.car.permission.CAR_SPEED" />
     <uses-permission android:name="android.car.permission.CAR_ENERGY" />
+    <!-- 仅申请第三方可授权的里程读取权限。旧车机可能仅提供签名级 CAR_MILEAGE。 -->
+    <uses-permission android:name="android.car.permission.CAR_MILEAGE_3P" />
 
     <application
         android:name=".VianAgentApplication"

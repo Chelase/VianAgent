@@ -1,7 +1,6 @@
 package com.vian.agent.system.vehicle
 
 import com.vian.agent.core.tools.DegradeStatus
-import com.vian.agent.system.BatterySnapshot
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -133,25 +132,35 @@ class VehicleBatteryTest {
     }
 
     @Test
-    fun energyRatioOutsideRangeIsClamped() {
-        assertEquals(100, VehicleBatteryReading.percentFromEnergy(300000.0, 200000.0))
+    fun invalidEnergyOrCapacityIsNotPresentedAsEmptyOrFull() {
+        assertNull(VehicleBatteryReading.percentFromEnergy(300000.0, 200000.0))
+        assertNull(VehicleBatteryReading.percentFromEnergy(-1.0, 200000.0))
+        assertNull(VehicleBatteryReading.percentFromEnergy(Double.NaN, 200000.0))
+        assertNull(VehicleBatteryReading.percentFromEnergy(100.0, Double.POSITIVE_INFINITY))
+        assertNull(VehicleBatteryReading.percentFromEnergy(0.0, 0.0))
         assertEquals(0, VehicleBatteryReading.percentFromEnergy(0.0, 200000.0))
+        assertEquals(100, VehicleBatteryReading.percentFromEnergy(200000.0, 200000.0))
     }
 
     @Test
-    fun vehicleLevelOverridesEmptyBroadcast() {
-        // 五菱星光实测：广播恒 0，VHAL 才是真值
-        val merged = BatterySnapshot(0, null).withVehicleLevel(40)
-
-        assertEquals(40, merged.levelPercent)
+    fun contradictoryCapacityDoesNotFallBackToNominal() = runBlocking {
+        val reading = readerWith(
+            LEVEL to VehicleReading.Number(25000.0),
+            CURRENT_CAPACITY to VehicleReading.Number(20000.0),
+            INFO_CAPACITY to VehicleReading.Number(30000.0),
+        ).read()
+        assertNull(reading.levelPercent)
+        assertEquals(DegradeStatus.Unsupported, reading.unavailableStatus)
     }
 
     @Test
-    fun broadcastValueSurvivesWhenVehicleLevelUnreadable() {
-        val merged = BatterySnapshot(66, true).withVehicleLevel(null)
-
-        assertEquals(66, merged.levelPercent)
-        assertEquals(true, merged.charging)
+    fun capacityPermissionFailureIsReportedWhenNoFallbackExists() = runBlocking {
+        val reading = readerWith(
+            LEVEL to VehicleReading.Number(500.0),
+            CURRENT_CAPACITY to VehicleReading.Missing(DegradeStatus.PermissionDenied),
+        ).read()
+        assertNull(reading.levelPercent)
+        assertEquals(DegradeStatus.PermissionDenied, reading.unavailableStatus)
     }
 
     private companion object {

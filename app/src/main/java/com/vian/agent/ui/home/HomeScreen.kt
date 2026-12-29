@@ -42,14 +42,15 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.vian.agent.R
-import com.vian.agent.core.tools.DegradeStatus
 import com.vian.agent.data.store.DEFAULT_AGENT_NAME
 import com.vian.agent.system.NetworkTransport
 import com.vian.agent.system.SystemInfo
 import com.vian.agent.system.SystemInfoProvider
+import com.vian.agent.system.vehicle.VehicleStatus
 import com.vian.agent.ui.browser.BrowserIcons
 import com.vian.agent.ui.components.VianBrandBadge
 import com.vian.agent.ui.components.VianLabels
+import com.vian.agent.ui.components.VianSecondaryButton
 import com.vian.agent.ui.components.VianStatusDot
 import com.vian.agent.ui.components.VianStatusTone
 import com.vian.agent.ui.state.rememberSystemSnapshot
@@ -60,7 +61,7 @@ import com.vian.agent.ui.voice.VoicePhase
 import com.vian.agent.ui.voice.VoiceStatusLine
 import com.vian.agent.ui.voice.VoiceUiState
 
-/** 首页只有对话与语音两个动作。驾驶受限时不提供键盘入口或系统授权弹窗。 */
+/** 车辆运动状态和系统交互限制分别展示。驾驶受限时不提供键盘入口或系统授权弹窗。 */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun HomeScreen(
@@ -69,12 +70,12 @@ fun HomeScreen(
     onVoiceClick: () -> Unit,
     agentName: String = DEFAULT_AGENT_NAME,
     driveRestricted: Boolean = false,
-    driveStateKnown: Boolean = true,
+    vehicleStatus: VehicleStatus = VehicleStatus(),
+    onVehiclePermissionClick: (() -> Unit)? = null,
     provider: SystemInfoProvider? = null,
     voiceState: VoiceUiState = VoiceUiState(),
 ) {
-    val snapshot = provider?.let { rememberSystemSnapshot(it, systemInfo) }
-    val info = snapshot?.info ?: systemInfo
+    val info = provider?.let { rememberSystemSnapshot(it, systemInfo) } ?: systemInfo
     val canRequestMic = voiceState.needsPermission && !driveRestricted
     Box(
         modifier = Modifier
@@ -152,36 +153,19 @@ fun HomeScreen(
                 horizontalArrangement = Arrangement.spacedBy(VianSpacing.md, Alignment.CenterHorizontally),
                 verticalArrangement = Arrangement.spacedBy(VianSpacing.md),
             ) {
-                if (!driveRestricted) {
-                    StatusPill(
-                        label = stringResource(R.string.status_drive_mode),
-                        value = stringResource(
-                            if (driveStateKnown) R.string.status_drive_mode_parked
-                            else R.string.status_drive_mode_unknown,
-                        ),
-                        tone = if (driveStateKnown) VianStatusTone.SUCCESS else VianStatusTone.WARNING,
-                    )
+                VianLabels.vehicleLabels(vehicleStatus, restricted = driveRestricted).forEach { item ->
+                    StatusPill(label = item.label, value = item.value, tone = item.tone)
                 }
                 StatusPill(
                     label = stringResource(R.string.label_network),
                     value = VianLabels.networkLabel(info.networkTransport),
                     tone = networkStatusTone(info.networkTransport),
                 )
-                val level = info.battery.levelPercent
-                val (battery, batteryTone) = when {
-                    level != null && info.battery.charging == true ->
-                        stringResource(R.string.home_charging, level) to VianStatusTone.SUCCESS
-                    level != null ->
-                        "$level%" to if (level <= 20) VianStatusTone.WARNING else VianStatusTone.INFO
-                    snapshot?.batteryStatus == DegradeStatus.PermissionDenied ->
-                        stringResource(R.string.home_power_denied) to VianStatusTone.WARNING
-                    else ->
-                        stringResource(R.string.value_unavailable) to VianStatusTone.NEUTRAL
-                }
-                StatusPill(
-                    label = stringResource(R.string.label_battery_level),
-                    value = battery,
-                    tone = batteryTone,
+            }
+            if (!driveRestricted && onVehiclePermissionClick != null) {
+                VianSecondaryButton(
+                    text = stringResource(R.string.vehicle_permission_action),
+                    onClick = onVehiclePermissionClick,
                 )
             }
         }
