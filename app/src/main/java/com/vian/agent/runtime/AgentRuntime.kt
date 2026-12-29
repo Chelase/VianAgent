@@ -145,7 +145,6 @@ class AgentRuntime(
     ) {
         toolConfirmer = confirmer
         driveRestricted = isDriveRestricted
-        liveHub.attachRuntimeHooks(isDriveRestricted = { driveRestricted() })
     }
 
     /** 结构化提问通道：弹窗（非驾驶）或语音（驾驶），由界面层注入。 */
@@ -337,7 +336,6 @@ class AgentRuntime(
     ) {
         liveHub.attachRuntimeHooks(
             llmProviderSource = { currentLlmProvider() },
-            isDriveRestricted = { driveRestricted() },
             vehicleStatusProvider = { executeToolSummary(vehicleBasicTool, buildJsonObject {}) },
             systemInfoProvider = { executeToolSummary(systemInfoTool, buildJsonObject {}) },
             webSearchProvider = { query ->

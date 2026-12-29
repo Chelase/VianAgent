@@ -36,6 +36,7 @@ class SkydiveController(
     private val devicePort: SkydiveDevicePort,
     private val config: SkydiveConfig = SkydiveConfig(),
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+    private val restrictedNow: () -> Boolean = { false },
     private val delayFn: suspend (Long) -> Unit = { delay(it) },
 ) {
     constructor(
@@ -263,6 +264,7 @@ class SkydiveController(
                 devicePort = devicePort,
                 config = config,
                 requestConfirmation = { req -> awaitTouchConfirmation(session, req) },
+                restrictedNow = restrictedNow,
                 onHudUpdate = { state -> updateHudIfCurrent(session, state) },
                 onMilestone = { milestone -> emitMilestoneIfCurrent(session, milestone) },
                 consumeSteering = { drainSteering(session) },

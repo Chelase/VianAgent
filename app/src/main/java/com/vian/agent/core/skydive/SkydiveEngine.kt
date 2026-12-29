@@ -30,6 +30,7 @@ class SkydiveEngine(
     private val onMilestone: (SkydiveMilestone) -> Unit = {},
     private val consumeSteering: () -> String? = { null },
     private val stopReasonProvider: () -> String? = { null },
+    private val restrictedNow: () -> Boolean = { false },
     private val delayFn: suspend (Long) -> Unit = { delay(it) },
 ) {
     suspend fun run(
@@ -230,7 +231,7 @@ class SkydiveEngine(
                     history = history.takeLast(config.maxHistoryEntries),
                     steeringInstruction = steering,
                     reflectionHint = pendingReflectionHint,
-                    isDriveRestricted = isDriveRestricted,
+                    isDriveRestricted = isDriveRestricted || restrictedNow(),
                     hasScreenshot = usableShot != null,
                     blackScreenDetected = blackDetected,
                 ),
@@ -391,7 +392,7 @@ class SkydiveEngine(
                             action = resolvedAction,
                             targetNode = resolvedNode,
                             topPackage = screen.topPackage,
-                            isDriveRestricted = isDriveRestricted,
+                            isDriveRestricted = isDriveRestricted || restrictedNow(),
                         )
                     } ?: SkydiveSafetyVerdict.Block("安全校验超时（fail-closed）")
 
@@ -411,14 +412,14 @@ class SkydiveEngine(
                         }
 
                         is SkydiveSafetyVerdict.RequireConfirm -> {
-                            if (isDriveRestricted) {
+                            if (isDriveRestricted || restrictedNow()) {
                                 return fail(
                                     taskId = taskId,
                                     goal = trimmedGoal,
                                     step = step,
                                     backendLabel = backendLabel,
                                     lastApp = lastApp,
-                                    summary = "驾驶中禁止需人工确认的操作（${verdict.reason}），请停车后重试",
+                                    summary = "当前无法确认已安全驻车，请驻车后回到 Vian 重试",
                                     error = "drive_restricted",
                                 )
                             }
@@ -456,6 +457,17 @@ class SkydiveEngine(
 
                             checkStopped(taskId, trimmedGoal, step, backendLabel, lastApp)?.let { return it }
 
+                            if (approved && restrictedNow()) {
+                                return fail(
+                                    taskId = taskId,
+                                    goal = trimmedGoal,
+                                    step = step,
+                                    backendLabel = backendLabel,
+                                    lastApp = lastApp,
+                                    summary = "驻车状态已变化或不可用，已取消操作",
+                                    error = "drive_restricted",
+                                )
+                            }
                             if (!approved) {
                                 emitHud(
                                     SkydiveHudState(

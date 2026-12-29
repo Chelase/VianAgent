@@ -411,6 +411,33 @@ class SkydiveEngineTest {
     }
 
     @Test
+    fun leavingParkWhileWaitingForTouchCancelsSensitiveAction() = runTest {
+        var restricted = false
+        val port = FakeDevicePort(
+            onInspect = { _, _ ->
+                SkydiveScreenState(topPackage = "com.sgmw.phone", nodes = richNodes(), signature = "phone-1")
+            },
+            onSafety = { _, _, _, _ -> SkydiveSafetyVerdict.RequireConfirm("外呼", "确认外呼") },
+        )
+        val engine = SkydiveEngine(
+            llmProvider = ScriptedLlmProvider(
+                responses = listOf("""{"action":"tap_element","params":{"element_id":1}}"""),
+            ),
+            devicePort = port,
+            restrictedNow = { restricted },
+            requestConfirmation = {
+                restricted = true
+                true
+            },
+            delayFn = {},
+        )
+        val result = engine.run("depart", "拨打电话")
+        assertTrue(restricted)
+        assertEquals("drive_restricted", result.error)
+        assertTrue(port.executedActions.isEmpty())
+    }
+
+    @Test
     fun touchOnlyConfirmationAllowsWhenApprovedAndBlocksWhenDeniedOrTimedOut() = runTest {
         var stepCount = 0
         val port = FakeDevicePort(

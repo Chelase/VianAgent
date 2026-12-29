@@ -303,7 +303,7 @@ fun CarControlForm(
                     color = colors.onSurface,
                 )
                 Text(
-                    text = "当导航地图、WebView 或自绘视图的语义节点稀疏或操作卡顿时，自动抓取降采样截图并叠加编号框辅助定位",
+                    text = "开启后，部分操作会将屏幕截图发送给配置的模型服务，可能包含私人信息。应用进程重启后自动关闭。",
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.onSurfaceVariant,
                 )

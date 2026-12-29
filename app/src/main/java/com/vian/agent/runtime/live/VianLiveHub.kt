@@ -57,7 +57,7 @@ class VianLiveHub private constructor(context: Context) {
     private var llmProviderSourceHook: () -> LlmProvider? = { null }
 
     @Volatile
-    private var isDriveRestrictedHook: () -> Boolean = { false }
+    private var isDriveRestrictedHook: () -> Boolean = { true }
 
     @Volatile
     private var vehicleStatusHook: suspend () -> String = { "当前未接入车辆状态读取器" }
@@ -83,7 +83,7 @@ class VianLiveHub private constructor(context: Context) {
     @Volatile
     private var sessionRef: MossLiveSession? = null
 
-    private val _visionFallbackEnabled = MutableStateFlow(true)
+    private val _visionFallbackEnabled = MutableStateFlow(false)
     val visionFallbackEnabled: StateFlow<Boolean> = _visionFallbackEnabled.asStateFlow()
 
     private val _controlStatus = MutableStateFlow(
@@ -108,6 +108,7 @@ class VianLiveHub private constructor(context: Context) {
     val skydiveController: SkydiveController = SkydiveController(
         llmProviderSource = { llmProviderSourceHook() },
         devicePort = skydiveDevicePort,
+        restrictedNow = { isDriveRestrictedHook() },
         config = SkydiveConfig(),
         scope = scope,
     )

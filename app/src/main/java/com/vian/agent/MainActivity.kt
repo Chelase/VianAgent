@@ -399,7 +399,13 @@ private fun VianAgentApp(
         // 通道要早于 refresh() 注入：refresh 会把工具注册进 ToolSystem
         SideEffect {
             runtime.setBrowserNavigator(browserNavigator)
-            liveHub.attachRuntimeHooks(isDriveRestricted = { driveRestricted })
+            // 跨应用确认可能发生在起步后。退到后台停止采样时，车况会回到 Unknown。
+            liveHub.attachRuntimeHooks(isDriveRestricted = {
+                driveRestricted || vehicle.status.motion != VehicleMotion.Parked
+            })
+        }
+        DisposableEffect(liveHub, vehicle) {
+            onDispose { liveHub.attachRuntimeHooks(isDriveRestricted = { true }) }
         }
 
         LaunchedEffect(Unit) {
