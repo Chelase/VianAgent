@@ -97,6 +97,7 @@
 - Live2D / 高质量宠物表现
 - 本地 LLM 集成
 - 第三方应用上传 / 搜索 / 安装管理
+- [CarPlay 手机互联](./carplay-integration-plan.md)（扩展候选，仅规划，未启动、未排期）
 - Agent 插件系统 / **MCP server 侧暴露**（把本车工具给外部 Agent 调用）/ 扩展工具链（MCP client 已前移到 MVP Step 6）
 - 深度 Car API 集成（导航 / 空调 / 车窗等）
 - 系统级 App 化 / 平台签名 / AOSP 集成
