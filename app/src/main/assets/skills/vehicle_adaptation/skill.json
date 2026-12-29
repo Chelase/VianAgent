@@ -1,0 +1,27 @@
+{
+  "id": "vehicle_adaptation",
+  "name": "车辆适配",
+  "description": "发现本车可读的车况字段，检查候选读数和仪表核对进度，诊断车型适配问题",
+  "triggers": [
+    "车辆适配", "车型适配", "车况适配", "适配车辆", "适配车型", "适配我的车", "适配这辆车",
+    "识别这辆车", "认识我的车", "发现车辆属性", "车辆接口", "车辆字段", "车况字段",
+    "核对车况", "校准车况", "仪表核对", "车况校准", "车况不准", "车辆数据不对",
+    "电量不对", "油量不对", "里程不对", "续航不对", "校准电量", "校准油量",
+    "vehicle adaptation", "discover vehicle properties", "calibrate vehicle"
+  ],
+  "tools": [
+    "vehicle_discover",
+    "vehicle_inspect",
+    "vehicle_sample",
+    "vehicle_validate",
+    "vehicle_diagnose",
+    "vehicle_basic"
+  ],
+  "prompt": "适配新车先用 vehicle_discover 发现可见属性。排查问题先用 vehicle_diagnose。用 vehicle_inspect 查看目标字段的候选，仅用本次列表中的 field 与 candidate_id 配对调用 vehicle_sample 或 vehicle_validate。将候选样本与 vehicle_basic 的实际读数按相同单位比对，说明差异和核对进度。严禁把未确认候选当作真实车况、从续航推算油量，或据此判断驻车。模型只读，不得代填参考值、代为确认或通过自动化改写配置。需要独立核对时请车主安全驻车后在工程师模式「车辆适配」卡片录入当时的仪表读数，待自然变化后再驻车录入第二组，由车主决定启用或回退。不要引导驾驶员行驶中操作屏幕，禁止要求为了采样而驾车或换挡。",
+  "permission": "query",
+  "fallback": "无可见候选、权限不足或服务不可用时，只报告工具返回的限制。不要猜测编号，也不要使用终端或其他工具绕过授权。",
+  "result_hint": "按字段区分当前车况、待核对候选、验证进度和下一步。",
+  "tags": ["vehicle", "readonly", "adaptation"],
+  "input_modes": ["text", "voice"],
+  "output_modes": ["text", "voice"]
+}

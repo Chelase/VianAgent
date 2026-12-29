@@ -17,7 +17,8 @@ class SkillAssetTest {
             AssetSkillLoader(InstrumentationRegistry.getInstrumentation().targetContext).load(),
         )
 
-        assertEquals(listOf("system_diagnostics", "vehicle_status"), registry.skills.map { it.id })
+        assertEquals(listOf("system_diagnostics", "vehicle_adaptation", "vehicle_status"), registry.skills.map { it.id })
+        assertEquals("vehicle_adaptation", registry.match("检查车型适配")?.id)
         assertTrue("内置 skill 不该有被跳过的：${registry.skipped}", registry.skipped.isEmpty())
         assertEquals("vehicle_status", registry.match("车辆状态怎么样")?.id)
         assertEquals("system_diagnostics", registry.match("看下系统信息")?.id)

@@ -128,8 +128,12 @@ class SkillRegistryTest {
             }
         val loaded = SkillRegistry.parseAll(shipped)
 
-        assertEquals(2, loaded.skills.size)
-        assertNotNull("内置 skill 应能被真实问法命中", loaded.match("车辆状态怎么样"))
+        assertEquals(listOf("system_diagnostics", "vehicle_adaptation", "vehicle_status"), loaded.skills.map { it.id })
+        assertTrue(loaded.skipped.isEmpty())
+        assertEquals("vehicle_status", loaded.match("车辆状态怎么样")?.id)
+        assertEquals("vehicle_status", loaded.match("电量还剩多少")?.id)
+        assertEquals("vehicle_adaptation", loaded.match("电量不对，帮我核对一下")?.id)
+        assertEquals("vehicle_adaptation", loaded.match("帮我适配这辆车")?.id)
         assertNotNull(loaded.match("帮我看下系统信息"))
         assertEquals("query", loaded.skills.map { it.permission.wire }.distinct().single())
     }

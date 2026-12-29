@@ -6,6 +6,7 @@ import com.vian.agent.core.llm.LlmRequest
 import com.vian.agent.core.llm.LlmRole
 import com.vian.agent.core.llm.LlmStreamChunk
 import com.vian.agent.core.llm.LlmToolCall
+import com.vian.agent.core.tools.RejectionReason
 import com.vian.agent.core.tools.ToolJsonRepair
 import com.vian.agent.core.tools.ToolLoopGuard
 import com.vian.agent.core.tools.ToolResult
@@ -40,6 +41,8 @@ class AgentEngine(
         emit(AgentEvent.Started)
         val messages = context.beginTurn(query, instruction)
         val toolDefinitions = tools?.let { it.definitions(it.exposedFor(toolNames)) }.orEmpty()
+        // 模型仍可能按历史记录请求当前 Skill 未声明的工具，执行时按本轮定义再核对。
+        val allowedTools = toolNames?.let { toolDefinitions.map { it.name }.toSet() }
         guard.reset()
         var step = 0
         val traces = mutableListOf<ToolTrace>()
@@ -111,7 +114,11 @@ class AgentEngine(
                     return@flow
                 }
                 emit(AgentEvent.ToolCalled(call.id, call.name, call.argumentsJson))
-                val outcome = executeTool(tools, call)
+                val outcome = if (allowedTools != null && call.name !in allowedTools) {
+                    formatResult(ToolResult.Rejected(RejectionReason.Forbidden, "当前技能未授权此工具"))
+                } else {
+                    executeTool(tools, call)
+                }
                 traces += ToolTrace(call.name, outcome.kind, outcome.payload.take(120))
                 emit(AgentEvent.ToolFinished(call.id, call.name, outcome.kind, outcome.payload))
                 val toolMessage = LlmMessage(
@@ -134,7 +141,11 @@ class AgentEngine(
         }
         val args = ToolJsonRepair.parseArguments(call.argumentsJson)
             ?: return ToolOutcome("error", errorPayload("工具参数不是合法 JSON，且保守修复后仍解析失败"))
-        return when (val result = tools.execute(call.name, args)) {
+        return formatResult(tools.execute(call.name, args))
+    }
+
+    private fun formatResult(result: ToolResult): ToolOutcome =
+        when (result) {
             is ToolResult.Ok -> ToolOutcome("ok", result.fields.toString())
             is ToolResult.Rejected -> ToolOutcome(
                 "rejected",
@@ -155,7 +166,6 @@ class AgentEngine(
 
             is ToolResult.Error -> ToolOutcome("error", errorPayload(result.cause))
         }
-    }
 
     private fun errorPayload(cause: String): String = buildJsonObject {
         put("status", "error")

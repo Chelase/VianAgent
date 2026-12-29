@@ -30,6 +30,8 @@ import com.vian.agent.core.tools.Tool
 import com.vian.agent.core.tools.ToolResult
 import com.vian.agent.core.tools.ToolSystem
 import com.vian.agent.core.tools.VehicleBasicTool
+import com.vian.agent.core.tools.vehicleAdaptationTools
+import com.vian.agent.system.vehicle.AdaptiveVehicleReader
 import com.vian.agent.core.tools.WebSearchTool
 import com.vian.agent.core.web.BingChinaSearchProvider
 import com.vian.agent.core.web.CompositeSearchProvider
@@ -203,7 +205,9 @@ class AgentRuntime(
             BrowserActTool(),
             BrowserTabsTool(),
             BrowserHandoffTool(),
-        ) + liveHub.createSkydiveTools()
+        ) + liveHub.createSkydiveTools() + if (vehicleReader is AdaptiveVehicleReader) {
+            vehicleAdaptationTools(vehicleReader::query)
+        } else emptyList()
         val registry = SkillRegistry.parseAll(AssetSkillLoader(appContext).load())
         val system = ToolSystem(confirmer = toolConfirmer) { driveRestricted() }
         localTools.forEach(system::register)

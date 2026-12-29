@@ -88,6 +88,41 @@ class AgentEngineToolLoopTest {
     }
 
     @Test
+    fun skillRejectsOutOfScopeCallsAtExecutionAndStillAllowsTheDeclaredTool() = runTest {
+        val inspect = FakeTool("vehicle_discover")
+        val control = FakeTool("car_skydive_do")
+        val system = ToolSystem().apply {
+            register(inspect)
+            register(control)
+        }
+        val provider = ScriptedProvider(
+            listOf(
+                toolCall("c1", control.name, "{}"),
+                toolCall("c2", inspect.name, "{}"),
+                answer("已完成只读发现"),
+            ),
+        )
+        val events = engine(provider, system).run("车辆适配", toolNames = setOf(inspect.name)).toList()
+
+        assertTrue(control.received.isEmpty())
+        assertEquals(1, inspect.received.size)
+        assertEquals(listOf("rejected", "ok"), events.filterIsInstance<AgentEvent.ToolFinished>().map { it.outcome })
+        val rejected = provider.requests[1].messages.single { it.role == LlmRole.Tool }
+        assertTrue(rejected.content.contains("forbidden"))
+    }
+
+    @Test
+    fun emptySkillToolSetNeverFallsBackToAllTools() = runTest {
+        val shell = FakeTool("shell_exec")
+        val system = ToolSystem().apply { register(shell) }
+        val provider = ScriptedProvider(listOf(toolCall("c1", shell.name, "{}"), answer("不可用")))
+        val events = engine(provider, system).run("车辆适配", toolNames = emptySet()).toList()
+
+        assertTrue(shell.received.isEmpty())
+        assertEquals("rejected", events.filterIsInstance<AgentEvent.ToolFinished>().single().outcome)
+    }
+
+    @Test
     fun toolResultGoesBackAsToolRoleMessage() = runTest {
         val system = ToolSystem().apply { register(FakeTool("vehicle_basic")) }
         val provider = ScriptedProvider(

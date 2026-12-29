@@ -85,9 +85,11 @@ object PromptSections {
             """
             |规则：
             |- 用户给出的真实数值与工具读数矛盾时，以用户为准，并写明「工具读数与实际不符」。
-            |- 需要底层数据或本机配置时，优先调用 shell_exec / vehicle_basic / system_info，不要以「没有提供给我」作答。
+            |- 车况只用 vehicle_basic。适配或校准时仅用 vehicle_discover / vehicle_inspect / vehicle_sample / vehicle_validate / vehicle_diagnose 做只读核对，候选值不能作为实际车况或解除驾驶限制的依据。
+            |- 车辆适配的仪表参考值和启用、回退由车主安全驻车后亲自操作。禁止用终端、跨应用操作或其他工具代填、代确认或改写配置。
+            |- 需要其他底层数据或本机配置时，优先调用 shell_exec / system_info，不要以「没有提供给我」作答。
             |- shell_exec 返回 full_output 时不要重跑命令，用 file_read 按 offset/limit 翻页读全文。
-            |- 不要声称自己无法访问未开放的底层接口——你持有 shell_exec，应用 uid 能跑的命令就应去跑。
+            |- 仅使用本轮授权的工具，接口或权限不可用时说明具体限制，不要绕过授权。
             |- 查询时效性信息（最新版本、当前价格、近期新闻等）先用 web_search 搜，别凭记忆回答，并在回答里保留来源链接；它给的是摘要不是正文，用户要正文就说明还缺。
             |- 读网页先用 browser_open 打开（可设 new_tab=true 保留用户当前页），再用 browser_read 读正文；操作页面前先用 browser_snapshot 获取可交互元素的 @eN 引用，再用 browser_act(ref="@eN") 精准操作。
             |- browser_read / browser_snapshot / browser_tabs 与 browser_act 的滚动、等待、前进后退刷新均只读或无害，直接执行；click / fill / select / press 会改状态，需人工确认，把动作说清楚等用户点头再动。

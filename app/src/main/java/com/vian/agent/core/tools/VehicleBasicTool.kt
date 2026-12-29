@@ -11,7 +11,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
 /**
- * 唯一的车辆只读工具。
+ * 面向日常查询的车况工具。适配候选由独立的只读工具提供。
  *
  * 刻意不做成 CarToolForge 那种按数据类型泛型展开的 `getStringProperty` /
  * `setIntProperty` 工具族——那会把"选哪个工具"的负担压给模型（他们自述需要
