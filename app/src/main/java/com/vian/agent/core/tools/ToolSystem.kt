@@ -84,10 +84,13 @@ class ToolSystem(
         }
     }
 
-    private suspend fun withDeadline(tool: Tool, args: JsonObject): ToolResult = try {
-        withTimeout(timeoutMillis) { tool.execute(args) }
-    } catch (timeout: TimeoutCancellationException) {
-        ToolResult.TimedOut(timeoutMillis)
+    private suspend fun withDeadline(tool: Tool, args: JsonObject): ToolResult {
+        val effectiveTimeout = tool.timeoutMillis?.takeIf { it > 0L } ?: timeoutMillis
+        return try {
+            withTimeout(effectiveTimeout) { tool.execute(args) }
+        } catch (timeout: TimeoutCancellationException) {
+            ToolResult.TimedOut(effectiveTimeout)
+        }
     }
 
     companion object {

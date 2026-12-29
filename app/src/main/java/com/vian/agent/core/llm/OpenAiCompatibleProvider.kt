@@ -147,7 +147,7 @@ class OpenAiCompatibleProvider(
         }.onFailure { emit(LlmStreamChunk.Failed(it)) }
     }
 
-    private fun requestBody(request: LlmRequest): String = buildJsonObject {
+    internal fun requestBody(request: LlmRequest): String = buildJsonObject {
         put("model", request.modelOverride ?: config.model)
         put("stream", true)
         put("messages", JsonArray(request.messages.map { it.toJson() }))
@@ -173,9 +173,43 @@ class OpenAiCompatibleProvider(
         }
     }.toString()
 
-    private fun LlmMessage.toJson(): JsonObject = buildJsonObject {
+    internal fun LlmMessage.toJson(): JsonObject = buildJsonObject {
         put("role", role.wire())
-        put("content", content)
+        if (images.isEmpty()) {
+            put("content", content)
+        } else {
+            put(
+                "content",
+                JsonArray(
+                    buildList {
+                        if (content.isNotEmpty()) {
+                            add(
+                                buildJsonObject {
+                                    put("type", "text")
+                                    put("text", content)
+                                },
+                            )
+                        }
+                        images.forEach { image ->
+                            add(
+                                buildJsonObject {
+                                    put("type", "image_url")
+                                    put(
+                                        "image_url",
+                                        buildJsonObject {
+                                            put("url", "data:${image.mimeType};base64,${image.base64Data}")
+                                            if (image.detail.isNotBlank()) {
+                                                put("detail", image.detail)
+                                            }
+                                        },
+                                    )
+                                },
+                            )
+                        }
+                    },
+                ),
+            )
+        }
         if (role == LlmRole.Tool) {
             toolCallId?.let { put("tool_call_id", it) }
             toolName?.let { put("name", it) }

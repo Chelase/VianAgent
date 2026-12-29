@@ -100,5 +100,11 @@ interface Tool {
      */
     fun hardBlockReason(args: JsonObject): String? = null
 
+    /**
+     * 可选的单工具超时覆盖（毫秒）。返回 null 时沿用 [ToolSystem] 的默认超时。
+     * 多步闭环工具（如车机 Skydive）可覆写为更长执行窗口。
+     */
+    val timeoutMillis: Long? get() = null
+
     suspend fun execute(args: JsonObject): ToolResult
 }

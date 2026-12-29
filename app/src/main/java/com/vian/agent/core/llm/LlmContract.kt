@@ -20,8 +20,18 @@ data class LlmToolCall(
 )
 
 /**
- * [toolCalls] 属于 assistant 轮，[toolCallId] 与 [toolName] 属于 tool 轮；
- * 其余场景留空，序列化时按 OpenAI 形态取舍。
+ * 多模态图像载荷（用于 OpenAI 兼容 `image_url` data URI）。
+ * 仅用于瞬时视觉推理请求，不进入长期对话历史与 `SessionLog`。
+ */
+data class LlmImage(
+    val mimeType: String = "image/jpeg",
+    val base64Data: String,
+    val detail: String = "auto",
+)
+
+/**
+ * [toolCalls] 属于 assistant 轮，[toolCallId] 与 [toolName] 属于 tool 轮，
+ * [images] 仅在多模态视觉回合附带；其余场景留空，序列化时按 OpenAI 形态取舍。
  */
 data class LlmMessage(
     val role: LlmRole,
@@ -29,6 +39,7 @@ data class LlmMessage(
     val toolCalls: List<LlmToolCall> = emptyList(),
     val toolCallId: String? = null,
     val toolName: String? = null,
+    val images: List<LlmImage> = emptyList(),
 )
 
 data class ToolDefinition(
