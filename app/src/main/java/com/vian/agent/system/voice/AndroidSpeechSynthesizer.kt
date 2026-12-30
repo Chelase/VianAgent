@@ -27,21 +27,30 @@ class AndroidSpeechSynthesizer(context: Context) : SpeechSynthesizer {
     override val available: Boolean get() = ready
 
     init {
-        tts = TextToSpeech(appContext) { status ->
-            ready = status == TextToSpeech.SUCCESS
-            if (!ready) {
-                finishCurrent()
-                return@TextToSpeech
+        // 车机可能缺失合成引擎，或在绑定服务时直接抛出异常。文字交互仍然可用。
+        tts = try {
+            TextToSpeech(appContext) { status ->
+                // 部分引擎在构造函数返回前就报告失败，统一在主线程处理。
+                mainHandler.post {
+                    if (tts == null) return@post
+                    if (status != TextToSpeech.SUCCESS) {
+                        release()
+                        return@post
+                    }
+                    ready = true
+                    pending?.let { (text, onDone) ->
+                        pending = null
+                        speakNow(text, onDone)
+                    }
+                }
             }
-            pending?.let { (text, onDone) ->
-                pending = null
-                speakNow(text, onDone)
-            }
+        } catch (_: RuntimeException) {
+            null
         }
     }
 
     override fun speak(text: String, onDone: () -> Unit) {
-        if (text.isBlank()) {
+        if (text.isBlank() || tts == null) {
             onDone()
             return
         }
@@ -68,7 +77,7 @@ class AndroidSpeechSynthesizer(context: Context) : SpeechSynthesizer {
     private fun speakNow(text: String, onDone: () -> Unit) {
         val engine = tts ?: run { onDone(); return }
         currentDone = onDone
-        engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+        val listener = object : UtteranceProgressListener() {
             override fun onStart(id: String?) = Unit
 
             override fun onDone(id: String?) = completeOnMain(onDone)
@@ -77,8 +86,11 @@ class AndroidSpeechSynthesizer(context: Context) : SpeechSynthesizer {
             override fun onError(id: String?) = completeOnMain(onDone)
 
             override fun onStop(id: String?, cancelled: Boolean) = completeOnMain(onDone)
-        })
+        }
         val result = runCatching {
+            if (engine.setOnUtteranceProgressListener(listener) != TextToSpeech.SUCCESS) {
+                return@runCatching TextToSpeech.ERROR
+            }
             engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, text.hashCode().toString())
         }.getOrDefault(TextToSpeech.ERROR)
         // speak 未成功排队时不会有任何进度回调，兜底完成，避免状态机卡在播报态
@@ -87,7 +99,7 @@ class AndroidSpeechSynthesizer(context: Context) : SpeechSynthesizer {
 
     private fun completeOnMain(onDone: () -> Unit) {
         mainHandler.post {
-            if (currentDone === onDone || currentDone == null) {
+            if (currentDone === onDone) {
                 currentDone = null
                 onDone()
             }
@@ -95,7 +107,8 @@ class AndroidSpeechSynthesizer(context: Context) : SpeechSynthesizer {
     }
 
     private fun finishCurrent() {
-        val onDone = currentDone
+        val onDone = currentDone ?: pending?.second
+        pending = null
         currentDone = null
         mainHandler.post { onDone?.invoke() }
     }

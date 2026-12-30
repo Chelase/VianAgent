@@ -22,9 +22,13 @@ class AndroidSpeechTranscriber(context: Context) : SpeechTranscriber {
     private var recognizer: SpeechRecognizer? = null
     private var listening = false
 
+    // 有些车机只提供语音 Activity，当前流式识别通道必须能绑定 RecognitionService。
     override val available: Boolean
-        get() = SpeechRecognizer.isRecognitionAvailable(appContext) ||
-            Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).resolveActivity(appContext.packageManager) != null
+        get() = try {
+            SpeechRecognizer.isRecognitionAvailable(appContext)
+        } catch (_: RuntimeException) {
+            false
+        }
 
     override fun start(
         onPartial: (String) -> Unit,
@@ -41,9 +45,8 @@ class AndroidSpeechTranscriber(context: Context) : SpeechTranscriber {
         }
         // 每次聆听都用新实例：复用同一个 SpeechRecognizer 时，部分设备上一轮的
         // 结束态会残留，导致下一轮不再回调（实测过桥接式复用的坑）。
-        runCatching { recognizer?.destroy() }
-        val fresh = SpeechRecognizer.createSpeechRecognizer(appContext).also { recognizer = it }
-        fresh.setRecognitionListener(object : RecognitionListener {
+        release()
+        val listener = object : RecognitionListener {
             override fun onReadyForSpeech(params: Bundle?) {
                 listening = true
             }
@@ -71,8 +74,17 @@ class AndroidSpeechTranscriber(context: Context) : SpeechTranscriber {
             }
 
             override fun onEvent(eventType: Int, params: Bundle?) = Unit
-        })
-        fresh.startListening(recognizerIntent())
+        }
+        try {
+            val fresh = SpeechRecognizer.createSpeechRecognizer(appContext)
+            recognizer = fresh
+            fresh.setRecognitionListener(listener)
+            fresh.startListening(recognizerIntent())
+        } catch (error: RuntimeException) {
+            // 部分厂商允许查询识别服务，却在实际绑定时拒绝第三方应用。
+            release()
+            onError(if (error is SecurityException && denied()) VoiceError.PERMISSION else VoiceError.NO_SERVICE)
+        }
     }
 
     override fun stop() {
@@ -114,9 +126,10 @@ class AndroidSpeechTranscriber(context: Context) : SpeechTranscriber {
     private fun mapError(error: Int): VoiceError = when (error) {
         SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> VoiceError.TIMEOUT
         SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> VoiceError.NO_MATCH
+        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> VoiceError.PERMISSION
         SpeechRecognizer.ERROR_AUDIO, SpeechRecognizer.ERROR_SERVER,
         SpeechRecognizer.ERROR_CLIENT, SpeechRecognizer.ERROR_NETWORK,
-        SpeechRecognizer.ERROR_NETWORK_TIMEOUT, SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS,
+        SpeechRecognizer.ERROR_NETWORK_TIMEOUT,
         -> VoiceError.AUDIO_IN_USE
         else -> VoiceError.GENERIC
     }

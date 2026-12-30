@@ -1,10 +1,10 @@
 package com.vian.agent.system
 
 import android.car.Car
-import android.car.drivingstate.CarUxRestrictions
 import android.car.drivingstate.CarUxRestrictionsManager
 import android.content.Context
 import android.util.Log
+import com.vian.agent.system.vehicle.createLegacyCar
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -38,70 +38,119 @@ class CarUxRestrictionsReader(context: Context) : AutoCloseable {
     /** 读取链路诊断：真实绑定成功，或在哪一阶段因何失败。工程师页据此显式告警。 */
     val diagnostics: StateFlow<DriveUxDiagnostics> = _diagnostics.asStateFlow()
 
-    private var car: Car? = null
-    private var manager: CarUxRestrictionsManager? = null
+    private var subscription: UxSubscription? = null
 
     fun start() {
-        val instance = runCatching { Car.createCar(appContext) }
-            .onFailure {
-                report(DriveUxDiagnostics.FailureStage.CREATE_CAR, it)
-                return
-            }
-            .getOrNull()
-        if (instance == null) {
-            report(DriveUxDiagnostics.FailureStage.CREATE_CAR, null)
+        close()
+        val api = Capabilities.detect(appContext).car
+        if (!api.restrictions) {
+            _diagnostics.value = DriveUxDiagnostics.Unavailable(
+                if (api.available) DriveUxDiagnostics.FailureStage.GET_MANAGER else DriveUxDiagnostics.FailureStage.CREATE_CAR,
+                "车机缺少驾驶限制接口",
+            )
             return
         }
-        car = instance
-
-        val ux = runCatching {
-            instance.getCarManager(Car.CAR_UX_RESTRICTION_SERVICE) as? CarUxRestrictionsManager
-        }
-            .onFailure {
-                report(DriveUxDiagnostics.FailureStage.GET_MANAGER, it)
-                return
-            }
-            .getOrNull()
-        if (ux == null) {
-            report(DriveUxDiagnostics.FailureStage.GET_MANAGER, null)
-            return
-        }
-        manager = ux
-
         runCatching {
-            ux.registerListener { restrictions -> applyCurrent(restrictions) }
-            applyCurrent(ux.currentCarUxRestrictions)
-        }.onFailure { report(DriveUxDiagnostics.FailureStage.REGISTER, it) }
+            val active = UxSubscription(appContext, ::applyCurrent, ::report)
+            subscription = active
+            active.start(api.lifecycle)
+        }.onFailure {
+            close()
+            report(DriveUxDiagnostics.FailureStage.CREATE_CAR, it)
+        }
     }
 
-    private fun applyCurrent(restrictions: CarUxRestrictions?) {
-        val active = restrictions?.activeRestrictions
-        applyClassified(DriveRestrictionClassifier.classify(active))
-    }
-
-    private fun applyClassified(classified: DriveRestriction) {
+    private fun applyCurrent(service: String, active: Int?) {
+        val classified = DriveRestrictionClassifier.classify(active)
         _restriction.value = classified
         _diagnostics.value = DriveUxDiagnostics.Bound(
-            carService = Car.CAR_UX_RESTRICTION_SERVICE,
-            listenerRegistered = manager != null,
+            carService = service,
+            listenerRegistered = true,
             restriction = classified,
         )
     }
 
     private fun report(stage: DriveUxDiagnostics.FailureStage, error: Throwable?) {
-        Log.i(TAG, "CarUxRestrictions 不可用（$stage）：${error?.javaClass?.simpleName ?: "返回 null"}")
+        Log.i("VianUxRestrictions", "CarUxRestrictions 不可用（$stage）：${error?.javaClass?.simpleName ?: "返回 null"}")
         _restriction.value = DriveRestriction.UNKNOWN
         _diagnostics.value = DriveUxDiagnostics.fromFailure(stage, error)
     }
 
     override fun close() {
-        runCatching { manager?.unregisterListener() }
-        runCatching { car?.disconnect() }
-        manager = null
-        car = null
+        subscription?.close()
+        subscription = null
+        _restriction.value = DriveRestriction.UNKNOWN
+    }
+}
+
+/** 只有能加载驾驶限制接口时才建立订阅，旧版 car-lib 通过 ServiceConnection 异步通知。 */
+private class UxSubscription(
+    private val appContext: Context,
+    private val onCurrent: (String, Int?) -> Unit,
+    private val report: (DriveUxDiagnostics.FailureStage, Throwable?) -> Unit,
+) : AutoCloseable {
+    private var car: Car? = null
+    private var manager: CarUxRestrictionsManager? = null
+    private var closed = false
+
+    @Suppress("DEPRECATION")
+    fun start(hasLifecycle: Boolean) {
+        val instance = if (hasLifecycle) {
+            createWithLifecycle()
+        } else {
+            createLegacyCar(appContext, ::subscribe, ::disconnected)
+        }
+        if (instance == null) {
+            report(DriveUxDiagnostics.FailureStage.CREATE_CAR, null)
+            return
+        }
+        car = instance
+        if (!hasLifecycle) instance.connect()
     }
 
-    private companion object {
-        const val TAG = "VianUxRestrictions"
+    // 主线程不等待车机服务。若服务已就绪，框架会在 createCar 返回前同步回调。
+    private fun createWithLifecycle(): Car? =
+        Car.createCar(appContext, null, Car.CAR_WAIT_TIMEOUT_DO_NOT_WAIT) { instance, ready ->
+            if (ready) subscribe(instance) else disconnected(instance)
+        }
+
+    private fun disconnected(instance: Car) {
+        if (closed || car != null && car !== instance) return
+        manager = null
+        report(DriveUxDiagnostics.FailureStage.CREATE_CAR, IllegalStateException("车机服务已断开"))
+    }
+
+    private fun subscribe(instance: Car) {
+        if (closed || car != null && car !== instance) return
+        val ux = runCatching {
+            instance.getCarManager(Car.CAR_UX_RESTRICTION_SERVICE) as? CarUxRestrictionsManager
+        }.getOrElse {
+            report(DriveUxDiagnostics.FailureStage.GET_MANAGER, it)
+            return
+        }
+        if (ux == null) {
+            report(DriveUxDiagnostics.FailureStage.GET_MANAGER, null)
+            return
+        }
+        manager = ux
+        runCatching {
+            ux.registerListener { restrictions ->
+                if (manager === ux) {
+                    runCatching { onCurrent(Car.CAR_UX_RESTRICTION_SERVICE, restrictions?.activeRestrictions) }
+                        .onFailure { report(DriveUxDiagnostics.FailureStage.REGISTER, it) }
+                }
+            }
+            onCurrent(Car.CAR_UX_RESTRICTION_SERVICE, ux.currentCarUxRestrictions?.activeRestrictions)
+        }.onFailure { report(DriveUxDiagnostics.FailureStage.REGISTER, it) }
+    }
+
+    override fun close() {
+        closed = true
+        val previousManager = manager
+        val previousCar = car
+        manager = null
+        car = null
+        runCatching { previousManager?.unregisterListener() }
+        runCatching { previousCar?.disconnect() }
     }
 }

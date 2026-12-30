@@ -10,6 +10,7 @@ import android.graphics.PixelFormat
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
@@ -29,6 +30,7 @@ import com.vian.agent.core.skydive.SkydiveAnnotation
 import com.vian.agent.core.skydive.SkydiveConfirmRequest
 import com.vian.agent.core.skydive.SkydiveHudState
 import com.vian.agent.core.skydive.SkydivePhase
+import com.vian.agent.system.displaySizePx
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.PI
 import kotlin.math.atan2
@@ -205,8 +207,10 @@ class SkydiveOverlayManager(
             PixelFormat.TRANSLUCENT,
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
-            fitInsetsTypes = 0
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                fitInsetsTypes = 0
+            }
         }
 
         val attached = runCatching {
@@ -237,7 +241,7 @@ class SkydiveOverlayManager(
             gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
             x = 0
             y = dp(DEFAULT_PILL_TOP_DP)
-            fitInsetsTypes = 0
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) fitInsetsTypes = 0
         }.also { pillParams = it }
 
         val attached = runCatching {
@@ -283,9 +287,7 @@ class SkydiveOverlayManager(
         val params = pillParams ?: return
         if (!pillAttached) return
 
-        val metricsBounds = wm.currentWindowMetrics.bounds
-        val displayW = metricsBounds.width().coerceAtLeast(1)
-        val displayH = metricsBounds.height().coerceAtLeast(1)
+        val (displayW, displayH) = wm.displaySizePx()
         val viewW = bundle.root.width
         val viewH = bundle.root.height
         if (viewW <= 0 || viewH <= 0) return
@@ -592,9 +594,7 @@ class SkydiveOverlayManager(
                         dragging = true
                     }
                     if (dragging && pillAttached) {
-                        val bounds = wm.currentWindowMetrics.bounds
-                        val displayW = bounds.width().coerceAtLeast(1)
-                        val displayH = bounds.height().coerceAtLeast(1)
+                        val (displayW, displayH) = wm.displaySizePx()
                         val viewW = v.width.coerceAtLeast(1)
                         val viewH = v.height.coerceAtLeast(1)
                         val safeTop = safeTopInsetPx(displayW, displayH)

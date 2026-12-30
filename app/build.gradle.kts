@@ -37,14 +37,14 @@ android {
 
     defaultConfig {
         applicationId = "com.vian.agent"
-        minSdk = 31
+        minSdk = 28
         targetSdk = 36
         versionCode = releaseVersionCode
         versionName = releaseVersionName
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
-        // 车机 arm64 + 模拟器 x86_64；其余 ABI 不打，控制整包体积
+        // 同时覆盖 ARM64 和 x86_64 车机。
         ndk {
             abiFilters += listOf("arm64-v8a", "x86_64")
         }
@@ -94,7 +94,7 @@ android {
     }
     // android.car 是 SDK 平台包里的可选库（Android 10 Rev 5 起），官方样例同样用这一行：
     // 编译期拿到类型检查，运行时用设备上的真实现，不打进 APK。
-    useLibrary("android.car")
+    useLibrary("android.car", false)
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

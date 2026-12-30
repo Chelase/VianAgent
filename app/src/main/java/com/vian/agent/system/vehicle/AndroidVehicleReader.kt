@@ -20,12 +20,32 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /** 只读取全车属性。系统服务及权限在运行时探测，不可用时保留原因。 */
-class AndroidVehicleReader(
-    context: Context,
-) : VehicleReader, AutoCloseable {
+class AndroidVehicleReader(context: Context) : VehicleReader, AutoCloseable {
+    // 缺少 android.car 时，构造 VehicleSession 不必加载任何有 Car 类型签名的实现。
+    private val source = Capabilities.detect(context).car.let { api ->
+        if (api.properties) PlatformVehicleReader(context.applicationContext, api.lifecycle) else null
+    }
 
-    private val appContext = context.applicationContext
-    private val hasCarApi by lazy { Capabilities.detect(appContext).hasCarApi }
+    internal val hasPropertyServiceApi: Boolean get() = source != null
+
+    private val unavailable = VehicleReading.Missing(DegradeStatus.NoVhal, "本机无车辆属性接口")
+
+    override suspend fun read(spec: VehiclePropertySpec): VehicleReading = source?.read(spec) ?: unavailable
+    suspend fun isDemoVehicle(): Boolean = source?.isDemoVehicle() == true
+    internal suspend fun readBundled(signal: BundledSignal): VehicleReading = source?.readBundled(signal) ?: unavailable
+    internal suspend fun discover(): VehicleCatalog? = source?.discover()
+    internal suspend fun rediscover(): VehicleCatalog? = source?.rediscover()
+    internal suspend fun sample(candidate: VehicleCandidate): Double? = source?.sample(candidate)
+
+    override fun close() {
+        source?.close()
+    }
+}
+
+private class PlatformVehicleReader(
+    private val appContext: Context,
+    private val hasLifecycle: Boolean,
+) : VehicleReader, AutoCloseable {
     private val car = AtomicReference<Car?>()
     private val connectLock = Mutex()
     private val catalogLock = Mutex()
@@ -46,7 +66,7 @@ class AndroidVehicleReader(
     /** 供上层选择厂商只读接口。连接尚未就绪时不缓存结论。 */
     suspend fun isDemoVehicle(): Boolean = withContext(Dispatchers.IO) {
         try {
-            hasCarApi && connect()?.isDemo == true
+            connect()?.isDemo == true
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
@@ -81,7 +101,7 @@ class AndroidVehicleReader(
     internal suspend fun sample(candidate: VehicleCandidate): Double? = withCatalog { manager, catalog ->
         // 在任何按 ID 查询前检查整条映射，禁止模型或本地配置任意替换编号、用途、单位。
         if (candidate !in catalog.candidates || resolvePropertyId(candidate.name) != candidate.id) return@withCatalog null
-        val config = manager.getCarPropertyConfig(candidate.id)?.metadata() ?: return@withCatalog null
+        val config = manager.propertyConfig(candidate.id)?.metadata() ?: return@withCatalog null
         if (config.id != candidate.id || !config.isCandidateSource()) return@withCatalog null
         val value = manager.getProperty(config.type, candidate.id, AREA_GLOBAL) ?: return@withCatalog null
         if (value.propertyId != candidate.id || value.areaId != AREA_GLOBAL) return@withCatalog null
@@ -107,7 +127,6 @@ class AndroidVehicleReader(
         catalogLock.withLock {
             if (refresh) cachedCatalog = null
             try {
-                if (!hasCarApi) return@withLock null
                 val source = connect() ?: return@withLock null
                 val catalog = cachedCatalog?.takeIf { it.first == source }?.second ?: VehicleDiscovery.catalog(
                     software = "${Build.MANUFACTURER}|${Build.MODEL}|${Build.FINGERPRINT}",
@@ -131,7 +150,6 @@ class AndroidVehicleReader(
     private suspend fun withSource(name: String, operation: (Source) -> VehicleReading): VehicleReading =
         withContext(Dispatchers.IO) {
             try {
-                if (!hasCarApi) return@withContext VehicleReading.Missing(DegradeStatus.NoVhal, "本机无 Car API")
                 val source = connect()
                     ?: return@withContext VehicleReading.Missing(DegradeStatus.NoVhal, "Car 服务不可用")
                 operation(source)
@@ -144,15 +162,24 @@ class AndroidVehicleReader(
             }
         }
 
+    private fun CarPropertyManager.propertyConfig(id: Int): CarPropertyConfig<*>? = try {
+        getCarPropertyConfig(id)
+    } catch (_: NoSuchMethodError) {
+        propertyList.singleOrNull { it.propertyId == id }
+    }
+
     private fun CarPropertyManager.readGlobal(name: String, id: Int): VehicleReading {
         val sample = try {
             getProperty<Any>(id, AREA_GLOBAL)
         } catch (_: NoSuchMethodError) {
             // 部分旧版 car-lib 只公开带类型参数的重载。按本机属性配置取类型，不猜测厂商编码。
-            val type = getCarPropertyConfig(id)?.propertyType
+            val type = propertyConfig(id)?.propertyType
                 ?: return VehicleReading.Missing(DegradeStatus.Unsupported, "$name 缺少属性配置")
             getProperty(type, id, AREA_GLOBAL)
         } ?: return VehicleReading.Missing(DegradeStatus.NoVhal, "$name 当前无值")
+        if (sample.propertyId != id || sample.areaId != AREA_GLOBAL) {
+            return VehicleReading.Missing(DegradeStatus.NoVhal, "$name 属性编号或区域不符")
+        }
         return decodeVehicleProperty(
             name, sample.status, sample.timestamp, SystemClock.elapsedRealtimeNanos(),
         ) { sample.value }
@@ -181,7 +208,21 @@ class AndroidVehicleReader(
 
     private data class Source(val manager: CarPropertyManager, val isDemo: Boolean)
 
+    private fun onDisconnected(instance: Car) {
+        if (car.compareAndSet(instance, null)) {
+            cachedCatalog = null
+            runCatching { instance.disconnect() }
+        }
+    }
+
+    // 隔离旧框架未提供的 CarServiceLifecycleListener，避免加载旧连接路径时解析该类型。
+    private fun createWithLifecycle(): Car? =
+        Car.createCar(appContext, null, CONNECT_WAIT_MS) { instance, ready ->
+            if (!ready) onDisconnected(instance)
+        }
+
     /** 仅在读时重连，一次查询的多个字段共用连接。不能跨 Car 服务重启缓存 manager。 */
+    @Suppress("DEPRECATION")
     private suspend fun connect(): Source? = connectLock.withLock {
         if (closed) return null
         var current = car.get()
@@ -191,13 +232,24 @@ class AndroidVehicleReader(
             retryAfterMs = now + RETRY_MS
             disconnect()
             demo = null
-            current = Car.createCar(appContext, null, CONNECT_WAIT_MS) { instance, ready ->
-                if (!ready && car.compareAndSet(instance, null)) {
-                    cachedCatalog = null
-                    runCatching { instance.disconnect() }
-                }
+            current = if (hasLifecycle) {
+                createWithLifecycle()
+            } else {
+                createLegacyCar(appContext, onDisconnected = ::onDisconnected)
             }
             car.set(current)
+            if (!hasLifecycle && current != null && !closed) {
+                val pending = current
+                try {
+                    pending.connect()
+                } catch (error: Throwable) {
+                    onDisconnected(pending)
+                    throw error
+                } finally {
+                    // close() 可能与异步绑定的发起交错，在绑定后补一次释放。
+                    if (closed) runCatching { pending.disconnect() }
+                }
+            }
             // 页面退出可能发生在 createCar 等待服务期间；close 不在主线程等这把锁。
             if (closed) {
                 disconnect()

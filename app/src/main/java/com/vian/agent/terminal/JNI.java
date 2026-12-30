@@ -19,7 +19,7 @@ final class JNI {
      * Create a subprocess. Differs from {@link ProcessBuilder} in that a pseudoterminal is used to communicate with the
      * subprocess.
      * <p/>
-     * Callers are responsible for calling {@link #close(int)} on the returned file descriptor.
+     * The caller owns the returned descriptor. After ParcelFileDescriptor.adoptFd, close only that owner.
      *
      * @param cmd       The command to execute
      * @param cwd       The current working directory for the executed command

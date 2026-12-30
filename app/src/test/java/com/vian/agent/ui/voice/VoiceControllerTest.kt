@@ -240,6 +240,20 @@ class VoiceControllerTest {
     }
 
     @Test
+    fun missingSpeechEnginesStillAllowTextTurnsWithoutRequestingAudioFocus() = runTest {
+        val f = fixture(
+            transcriber = FakeTranscriber(available = false),
+            synthesizer = FakeSynthesizer(available = false),
+        )
+        f.controller.onTurnStarted()
+        f.controller.onAnswer("文字回复")
+        assertEquals(VoicePhase.IDLE, f.controller.state.value.phase)
+        assertTrue(f.synthesizer.spoken.isEmpty())
+        assertEquals(0, f.transcriber.startCount)
+        assertEquals(0, f.focus.claims)
+    }
+
+    @Test
     fun missingPermissionAsksForPermissionInsteadOfListening() = runTest {
         val f = fixture(granted = false)
         assertFalse(f.controller.state.value.usable)

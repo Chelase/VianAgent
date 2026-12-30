@@ -283,7 +283,16 @@ class BrowserTabManager(
         }
 
         val wrapper = MutableContextWrapper(activityContext)
-        val probe = WebCapability.probe(wrapper)
+        val prefs = dataStore.preferences.value
+        val firstTab = ManagedTab(
+            id = nextTabId(),
+            owner = TabOwner.USER,
+            desktopMode = prefs.desktopMode,
+            incognito = false,
+            zoomPercent = prefs.zoomPercent,
+            contextWrapper = wrapper,
+        )
+        val probe = WebCapability.probe(wrapper) { configureWebView(it, firstTab) }
         val probedWebView = probe.webView
         if (probedWebView == null) {
             val reason = (probe.availability as? WebCapability.Availability.Unavailable)?.reason
@@ -295,16 +304,6 @@ class BrowserTabManager(
             return
         }
 
-        val prefs = dataStore.preferences.value
-        val firstTab = ManagedTab(
-            id = nextTabId(),
-            owner = TabOwner.USER,
-            desktopMode = prefs.desktopMode,
-            incognito = false,
-            zoomPercent = prefs.zoomPercent,
-            contextWrapper = wrapper,
-        )
-        configureWebView(probedWebView, firstTab)
         firstTab.webView = probedWebView
         tabs.add(firstTab)
         activeTabIdInternal = firstTab.id
@@ -910,15 +909,13 @@ class BrowserTabManager(
         }
 
         val wrapper = MutableContextWrapper(hostActivityContext ?: appContext)
-        val created = try {
-            WebView(wrapper)
-        } catch (error: Throwable) {
-            showSnackbar("无法创建标签页 WebView：${error.message ?: error.javaClass.simpleName}")
+        val probe = WebCapability.probe(wrapper) { configureWebView(it, tab) }
+        val created = probe.webView ?: run {
+            showSnackbar(appContext.getString(R.string.browser_unavailable))
             return null
         }
 
         tab.contextWrapper = wrapper
-        configureWebView(created, tab)
         tab.webView = created
         tab.lastActiveAt = System.nanoTime()
 

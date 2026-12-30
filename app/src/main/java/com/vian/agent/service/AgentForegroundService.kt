@@ -1,7 +1,6 @@
 package com.vian.agent.service
 
 import android.Manifest
-import android.app.ForegroundServiceStartNotAllowedException
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -293,18 +292,6 @@ class AgentForegroundService : Service() {
                 foregroundActive = true
                 Log.i(TAG, "Entered foreground (types=$desiredType)")
                 true
-            } catch (exception: ForegroundServiceStartNotAllowedException) {
-                if (desiredType != baseType) {
-                    Log.w(TAG, "Microphone FGS promotion rejected, falling back to specialUse", exception)
-                    runCatching {
-                        startForeground(NOTIFICATION_ID, notification, baseType)
-                        foregroundActive = true
-                        true
-                    }.getOrDefault(false)
-                } else {
-                    Log.w(TAG, "Foreground start not allowed by system", exception)
-                    false
-                }
             } catch (exception: Exception) {
                 if (desiredType != baseType) {
                     Log.w(TAG, "Microphone FGS promotion failed, falling back to specialUse", exception)
@@ -324,8 +311,8 @@ class AgentForegroundService : Service() {
             foregroundActive = true
             Log.i(TAG, "Entered foreground")
             true
-        } catch (exception: ForegroundServiceStartNotAllowedException) {
-            // Android 15+ 从 BOOT_COMPLETED 启动 specialUse 前台服务可能被系统拒绝
+        } catch (exception: IllegalStateException) {
+            // Android 12 的前台启动限制异常也属于此类型，旧版系统无需解析新版异常类。
             Log.w(TAG, "Foreground start not allowed by system", exception)
             false
         } catch (exception: Exception) {
@@ -370,6 +357,9 @@ class AgentForegroundService : Service() {
     /** 唤醒监听的起停要立刻反映到通知文案上（同 ID 重建只更新可变字段）。 */
     private fun refreshNotification() {
         if (!foregroundActive) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) return
         runCatching {
             NotificationManagerCompat.from(this).notify(NOTIFICATION_ID, createNotification())
         }.onFailure { Log.w(TAG, "通知刷新失败", it) }

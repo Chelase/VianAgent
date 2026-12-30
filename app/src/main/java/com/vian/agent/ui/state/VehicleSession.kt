@@ -49,8 +49,8 @@ internal class VehicleSession(context: Context) : AutoCloseable {
     var requestPermissions by mutableStateOf<(() -> Unit)?>(null)
 
     suspend fun missingPermissions(): List<String> {
-        // 标准接口提供示例值时，授权标准字段也不能取得真实车况。
-        if (source.isDemoVehicle()) return emptyList()
+        // 缺少车辆属性接口或标准服务只提供示例值时，授权也无法取得真实车况。
+        if (!source.hasPropertyServiceApi || source.isDemoVehicle()) return emptyList()
         return allowlist.readable.map { it.permission }.distinct().filter { permission ->
             permission.isNotBlank() && app.checkSelfPermission(permission) != PackageManager.PERMISSION_GRANTED &&
                 runCatching { app.packageManager.getPermissionInfo(permission, 0).protection }

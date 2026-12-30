@@ -57,7 +57,10 @@ class VianAdbIme : InputMethodService() {
 
     override fun onEvaluateFullscreenMode(): Boolean = false
 
-    override fun onEvaluateInputViewShown(): Boolean = false
+    override fun onEvaluateInputViewShown(): Boolean {
+        super.onEvaluateInputViewShown()
+        return false
+    }
 
     private fun commitTextOnMain(text: String, clearExisting: Boolean, submit: Boolean): Boolean {
         val ic = currentInputConnection ?: return false

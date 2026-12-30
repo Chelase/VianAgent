@@ -75,7 +75,9 @@ VianAgent 是一个运行在 Android Automotive OS 上的原生桌面 AI Agent�
 
 - **Kotlin** — Android 开发首选，Jetpack Compose 原生支持
 - **C/C++** — PTY 终端实现、JNI 桥接必要
-- **minSdk = 31** (Android 12+，目标是"任意车机可装"，存量车机大量停在 AAOS 12/13), **targetSdk = 36**
+- **minSdk = 28**（Android 9），**targetSdk = 36**。同包提供 arm64-v8a 和 x86_64。
+- `android.car` 为可选共享库。`Capabilities` 分别探测车辆属性和驾驶限制接口。旧版通过 `ServiceConnection` 异步连接，新版使用生命周期回调。缺少车辆信号时维持未知状态。
+- API 28–29 以 `Display.getRealSize` 获取屏幕像素尺寸。API 30 起使用窗口指标，并允许已授权的无障碍服务提供截图。
 - **JDK 17+**, **AGP + Kotlin Compiler** 标准 Android 工具链
 
 ### 模块结构
@@ -129,7 +131,7 @@ VianAgent/
 - **调整技术选型**：更新技术选型表并注明变更原因。
 - **验证**：确保分层约束不被违反（UI ↔ System 不直连）。
 
-> 更新时间：2026-09-26（minSdk 34 → 31；补能力探测与轻量体积基线）
+> 2026-12-30 更新了 Android 9 兼容边界与车载服务探测方式。
 
 
 

@@ -29,6 +29,7 @@ import com.vian.agent.core.control.UiTreeNode
 import com.vian.agent.core.control.UiTreeParser
 import com.vian.agent.core.control.UiTreeSnapshot
 import com.vian.agent.core.control.UiTreeSource
+import com.vian.agent.system.displaySizePx
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -588,8 +589,7 @@ class CompositeCarControlBackend(
     private fun readDisplaySize(): Pair<Int, Int> {
         return runCatching {
             val wm = appContext.getSystemService(WindowManager::class.java) ?: return 1920 to 1080
-            val bounds = wm.currentWindowMetrics.bounds
-            bounds.width().coerceAtLeast(1) to bounds.height().coerceAtLeast(1)
+            wm.displaySizePx()
         }.getOrDefault(1920 to 1080)
     }
 

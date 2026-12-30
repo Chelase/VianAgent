@@ -128,6 +128,10 @@ class VoskWakeWordEngine(
             AudioFormat.CHANNEL_IN_MONO,
             AudioFormat.ENCODING_PCM_16BIT,
         ).coerceAtLeast(FRAMES_PER_CHUNK * BYTES_PER_FRAME)
+        // 模型加载期间录音授权可能已撤回，由 mapFailure 统一反馈给调用方。
+        if (ContextCompat.checkSelfPermission(appContext, Manifest.permission.RECORD_AUDIO) !=
+            PackageManager.PERMISSION_GRANTED
+        ) throw SecurityException("RECORD_AUDIO")
         return AudioRecord(
             MediaRecorder.AudioSource.VOICE_RECOGNITION,
             SAMPLE_RATE.toInt(),

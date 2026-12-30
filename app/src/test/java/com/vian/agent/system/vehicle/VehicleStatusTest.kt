@@ -32,6 +32,19 @@ class VehicleStatusTest {
     }
 
     @Test
+    fun noVehicleServiceMeansUnknownMotionAndNoMeasurements() = runTest {
+        val reader = VehicleStatusReader(UnavailableVehicleReader(), allowlist)
+        val status = reader.read()
+        assertEquals(VehicleMotion.Unknown, status.motion)
+        assertEquals(VehicleMotion.Unknown, reader.readMotion())
+        assertEquals(DegradeStatus.NoVhal, status.missing["MOTION_STATE"]?.status)
+        assertNull(status.speedKmh)
+        assertNull(status.battery.levelPercent)
+        assertNull(status.fuelLiters)
+        assertNull(status.odometerKm)
+    }
+
+    @Test
     fun directPercentOverridesPlaceholderAndRangesRemainIndependent() = runTest {
         val status = supplemented(
             "BATTERY_PERCENT" to VehicleReading.Number(64.0),

@@ -6,15 +6,18 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Path
 import android.graphics.Rect
+import android.os.Build
 import android.os.Bundle
 import android.view.Display
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import androidx.annotation.RequiresApi
 import com.vian.agent.core.control.UiBounds
 import com.vian.agent.core.control.UiTreeParser
 import com.vian.agent.core.control.UiTreeSnapshot
 import com.vian.agent.core.control.UiTreeSource
+import com.vian.agent.system.displaySizePx
 import kotlin.coroutines.resume
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -181,6 +184,12 @@ class VianAccessibilityService : AccessibilityService() {
      * API 30+ `AccessibilityService.takeScreenshot` fallback when Local ADB `screencap` is offline.
      */
     suspend fun captureScreenshotBitmap(timeoutMs: Long = 4_000L): Bitmap? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
+        return captureScreenshotApi30(timeoutMs)
+    }
+
+    @RequiresApi(Build.VERSION_CODES.R)
+    private suspend fun captureScreenshotApi30(timeoutMs: Long): Bitmap? {
         return withTimeoutOrNull(timeoutMs) {
             suspendCancellableCoroutine { cont ->
                 runCatching {
@@ -382,8 +391,7 @@ class VianAccessibilityService : AccessibilityService() {
     private fun readDisplaySize(): Pair<Int, Int> {
         return runCatching {
             val wm = getSystemService(WindowManager::class.java) ?: return 1920 to 1080
-            val bounds = wm.currentWindowMetrics.bounds
-            bounds.width().coerceAtLeast(1) to bounds.height().coerceAtLeast(1)
+            wm.displaySizePx()
         }.getOrDefault(1920 to 1080)
     }
 

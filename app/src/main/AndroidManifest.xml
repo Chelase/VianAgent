@@ -68,6 +68,9 @@
         android:theme="@style/Theme.VianAgent"
         tools:targetApi="34">
 
+        <!-- 部分车机提供 Automotive 特性但没有注册共享车载库，运行时按能力探测。 -->
+        <uses-library android:name="android.car" android:required="false" />
+
         <activity
             android:name=".MainActivity"
             android:exported="true"
