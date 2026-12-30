@@ -17,13 +17,9 @@
 
 ## 主要运行依赖
 
-| 组件 | 项目所用版本 | 许可与核对来源 |
-|---|---|---|
-| Vosk Android | 0.3.47 | Apache-2.0；Gradle 缓存中的该版本 POM 及 [上游 COPYING](https://github.com/alphacep/vosk-api/blob/master/COPYING) |
-| JNA（Vosk 传递依赖） | 5.13.0 | 上游提供双许可，本项目选择 Apache-2.0；[版本许可声明](https://github.com/java-native-access/jna/blob/5.13.0/LICENSE)、[本地副本](JNA-5.13.0-LICENSE.txt) |
-| 中文唤醒模型（单独下载） | vosk-model-small-cn-0.22 | [发布方模型列表](https://alphacephei.com/vosk/models)列为 Apache-2.0；不内置于 APK |
+AndroidX / Compose、Kotlin、kotlinx、DataStore 和 OkHttp 等依赖的版本集中在 [版本目录](../gradle/libs.versions.toml)，授权以各组件对应版本附带的许可证及声明为准。本次核对没有将整棵传递依赖树宣称为单一许可证。
 
-AndroidX / Compose、Kotlin、kotlinx 和 OkHttp 等其他依赖的版本集中在 [版本目录](../gradle/libs.versions.toml)，授权以各组件对应版本附带的许可证及声明为准。本次核对没有将整棵传递依赖树宣称为单一许可证。
+> 历史记录：v1.8.0 及更早版本曾引入 Vosk Android 0.3.47（Apache-2.0）及其传递依赖 JNA 5.13.0（Apache-2.0，历史副本见 [JNA-5.13.0-LICENSE.txt](JNA-5.13.0-LICENSE.txt)）用于本地唤醒词；自 v1.9.0 起已随旧语音栈一并移除。
 
 ## 参考资料与图片
 

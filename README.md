@@ -27,10 +27,11 @@
 | 浏览器 | 管理标签页、书签与历史，Agent 可通过共享会话打开、读取和操作网页 |
 | 真实终端 | 基于 Termux 终端仿真代码和 JNI PTY，供 Agent 在应用权限内运行 Android 系统 shell |
 | 车辆与系统面板 | 读取电量、油量、里程、续航和行驶状态，按车型和权限显示可用字段。五菱星光已适配厂商只读信号，燃油续航与实际油量分开显示 |
-| 语音交互 | 系统语音识别、TTS、连续对话及本地 Vosk 唤醒。可另行配置 MOSS-Live 实时语音服务 |
+| 语音交互 | 统一使用 **MOSS-Live** 实时语音控制（支持音色选择、实时打断与语音调用工具）；已移除旧系统 STT/TTS 与本地 Vosk 唤醒 |
 | 车机应用操作 | Car Skydive 可按授权启动应用、控制媒体和操作页面。确认敏感操作时需能验证已驻车。截图辅助默认关闭，开启后可能向所配模型服务发送屏幕内容 |
+| CarPlay 轻量互联 | 外部接收端轻量接入（参考 DiPlay，兼顾 AutoKit 与自定义包名）：只读探测硬件与已装接收端，支持一键与 MOSS-Live 语音拉起，不内置协议栈或第三方 APK |
 | 快速配置 CLI | 内置 `vian-llm` 可保存和切换模型服务档案，车机界面可直接在设置中配置模型 |
-| 工程师模式 | 查看设备能力、车辆属性和驾驶态诊断，辅助车型适配与唤醒调试 |
+| 工程师模式 | 查看设备能力、车辆属性、MOSS-Live 诊断和驾驶态诊断，辅助车型适配排查 |
 | 开机与后台服务 | 已实现开机广播与前台服务链路，实际自启和保活效果受 OEM 系统策略影响 |
 | 应用内更新 | 自动或手动检查 GitHub Release 清单。驻车后可选择下载，校验 SHA-256 通过后交由系统安装器确认 |
 
@@ -89,11 +90,11 @@ Base URL 可以填写到 `/v1`，也可以填写完整的 `/chat/completions` �
 
 访问宿主机上的开发服务时，Android 模拟器可使用 `10.0.2.2`；车机上的 `localhost` 指向车机自身。公网服务应使用 HTTPS，当前明文 HTTP 例外仅面向回环地址与模拟器宿主地址。
 
-### MCP 与语音
+### MCP、语音与 CarPlay
 
 - **MCP**：在「设置 → MCP 工具来源」添加服务名称和 Streamable HTTP 地址。工具是否可执行还受权限策略约束；来源不可用时界面会显示状态。
-- **语音**：先检查设备是否提供系统语音识别与 TTS，并授予麦克风权限。部分量产车机没有这些服务，本地唤醒不会自动补齐完整 ASR/TTS 能力。
-- **唤醒词**默认关闭。在设置中下载约 42 MB 的中文 Vosk 小模型，启用后可以说「你好维安」。名字和唤醒说法均可自定义，模型不随 APK 内置。
+- **MOSS-Live 实时语音**：Vian 仅保留 MOSS-Live 实时语音控制（已移除旧系统 STT/TTS 与 Vosk 本地唤醒）。在「设置 → MOSS 实时语音」配置服务地址、API Key 与音色并授予麦克风权限后，即可在首页、对话页及驾驶遮罩中一键开启语音对话与控车。
+- **CarPlay 轻量互联**：在「设置 → CarPlay 互联」可查看车机 USB Host / 蓝牙 / 5 GHz Wi-Fi 只读能力与已安装的外部接收端（优先识别 DiPlay `com.shihab.diplay` 与 AutoKit，支持自定义包名）。Vian 不内置 CarPlay 协议栈或 MFi 密钥，车机自行安装接收端后即可在首页一键或通过 MOSS-Live 语音「打开 CarPlay」启动。
 
 模型请求会发送到你配置的服务端，MCP 工具调用会发送到对应服务。API Key 和 MCP Token 保存在应用私有 DataStore 中；不要将真实凭据、用户对话或车辆敏感信息贴到公开 Issue。
 
@@ -102,7 +103,7 @@ Base URL 可以填写到 `/v1`，也可以填写完整的 `/chat/completions` �
 - **读取车辆信息不代表拥有车辆控制权限**：当前内置车辆工具以只读查询为主，普通第三方应用能读到哪些属性取决于厂商实现与授权。
 - **终端运行在应用权限内**：不自带 root，也不是预装完整 Linux 发行版；系统命令与可访问路径由设备决定。
 - **驾驶态可能未知**：以 `CarUxRestrictions` 等系统能力实际探测结果为准，失败信息可在工程师页面查看。
-- **语音服务可能缺失**：有麦克风和唤醒模型，不等于车机一定具备可用的系统识别或播报服务。
+- **语音服务需配置 MOSS-Live**：自 v1.9.0 起已移除系统语音识别/TTS 与 Vosk 离线唤醒，开启实时语音需要配置 MOSS-Live 服务并授予麦克风权限。
 - **实车更新联网问题仍待复测**：模拟器已验证更新链路，但部分实车曾无法连接发布站点；需要在车上分别确认外网、DNS 和 GitHub 发布地址可达性。
 - **安装受系统策略限制**：下载并校验完成后仍需系统安装器与用户确认，当前不提供静默更新。
 
@@ -174,7 +175,7 @@ app/src/main/
 
 - [UI 机制](.agent-rules/mechanisms/ui/ui-design-system.md)：页面装配、状态、主题和语言。
 - [终端机制](.agent-rules/mechanisms/ui/terminal-architecture.md)：终端会话与 PTY。
-- [语音交互](.agent-rules/mechanisms/voice/voice-interaction.md)与[本地唤醒](.agent-rules/mechanisms/voice/wake-word-kws.md)。
+- [语音交互](.agent-rules/mechanisms/voice/voice-interaction.md)（MOSS-Live 实时语音与音频焦点）。
 - [发布与更新](.agent-rules/mechanisms/release/release-and-update.md)：签名、更新清单与安装门控。
 - [图标母版与来源](artwork/README.md)。
 - [官网开发与部署](site/README.md)：独立静态页面、资源来源和 Pages 工作流。

@@ -53,7 +53,7 @@
         <div class="hero-copy" data-reveal>
           <p class="eyebrow"><span class="eyebrow-pulse"></span>Android Automotive OS · 开源 AI Agent</p>
           <h1 id="hero-title">把 Vian<br><span>装进你的车机。</span></h1>
-          <p class="hero-description">Vian 是运行在 Android Automotive OS 上的智能副驾。接入自己的模型，在车里对话、浏览网页、查看车辆状态。启用本地唤醒后，试试说「你好维安」。</p>
+          <p class="hero-description">Vian 是运行在 Android Automotive OS 上的智能副驾。接入自己的模型与 MOSS-Live 实时语音，在车里对话、浏览网页、查看车况，并支持轻量 CarPlay 外部接收端快捷启动。</p>
           <div class="hero-actions">
             <a class="button button-primary" href="{{APK_URL}}" data-download><span class="icon i-download" aria-hidden="true"></span>下载 Vian <span class="button-version">v{{VERSION}}</span><span class="button-arrow icon i-arrow" aria-hidden="true"></span></a>
             <a class="button button-ghost" href="https://github.com/Chelase/VianAgent" target="_blank" rel="noopener"><span class="icon i-github" aria-hidden="true"></span>在 GitHub 上查看<span class="sr-only">（新窗口）</span></a>
@@ -268,8 +268,8 @@
           <article class="capability" data-reveal style="--i:3">
             <span class="cap-num">04</span>
             <div class="cap-body">
-              <h3><span class="cap-icon"><span class="icon i-microphone" aria-hidden="true"></span></span>语音与本地唤醒</h3>
-              <p>本地 Vosk 唤醒配合设备提供的识别与播报服务。支持连续对话、说话打断播报与自定义唤醒说法；缺少语音服务时如实说明。</p>
+              <h3><span class="cap-icon"><span class="icon i-microphone" aria-hidden="true"></span></span>MOSS-Live 实时语音</h3>
+              <p>统一收口为 MOSS-Live 全双工实时语音控制，支持音色选择、实时打断与语音调用车机工具；行驶受限时自动进入驾驶语音遮罩。</p>
             </div>
           </article>
           <article class="capability" data-reveal style="--i:4">
@@ -283,7 +283,7 @@
             <span class="cap-num">06</span>
             <div class="cap-body">
               <h3><span class="cap-icon"><span class="icon i-terminal" aria-hidden="true"></span></span>工程师诊断</h3>
-              <p>从设置进入的只读诊断页面，展示 Car 服务状态、唤醒调试命中统计、Android 版本、设备型号与网络信息，便于车型适配排查。</p>
+              <p>从设置进入的只读诊断页面，展示 Car 服务状态、MOSS-Live 配置与会话状态、Android 版本、设备型号与网络信息，便于车型适配排查。</p>
             </div>
           </article>
         </div>
@@ -375,7 +375,7 @@
         <div class="faq-list" data-reveal style="--i:1">
           <details><summary>这是 Android Auto 投屏应用吗？<span class="icon i-chevron" aria-hidden="true"></span></summary><p>Vian 直接安装在 Android Automotive OS 车机上。自 v1.8.0 起，最低要求为 Android 9（API 28）。车况读取、语音和浏览器功能取决于车机提供的服务与授权。</p></details>
           <details><summary>可以适配所有车型、控制车辆吗？<span class="icon i-chevron" aria-hidden="true"></span></summary><p>可读取的属性取决于厂商实现和系统授权。当前内置车辆工具以只读查询为主，不承诺通用车型兼容或车辆控制能力；工程师页面可查看能力与缺失原因。</p></details>
-          <details><summary>语音和 AI 都能离线运行吗？<span class="icon i-chevron" aria-hidden="true"></span></summary><p>Vosk 唤醒在本地运行，中文模型约 42 MB，需单独下载。完整语音识别与播报取决于系统服务。AI 对话使用你配置的模型服务，是否离线取决于该服务的部署方式。</p></details>
+          <details><summary>语音和 AI 都能离线运行吗？<span class="icon i-chevron" aria-hidden="true"></span></summary><p>自 v1.9.0 起已移除旧版系统语音与本地 Vosk 唤醒，统一使用 MOSS-Live 实时语音服务；AI 对话同样使用你配置的模型服务，是否离线取决于你所接入服务的部署方式。</p></details>
           <details><summary>浏览器支持哪些搜索和网址？<span class="icon i-chevron" aria-hidden="true"></span></summary><p>默认使用必应中国，也可以切换百度、搜狗、Google 与 DuckDuckGo。浏览器放行 HTTP、HTTPS 与局域网地址，同时继续拦截非 HTTP/HTTPS 协议和云元数据等危险地址。</p></details>
           <details><summary>安装 Vian 需要卸载旧版本吗？<span class="icon i-chevron" aria-hidden="true"></span></summary><p>不用。Vian 使用新包名 com.vian.agent，可以与 v1.4.0 及更早的版本共存。旧应用的数据不会自动迁移，请在 Vian 中重新配置模型、授权并检查设置，再决定是否卸载旧版。此后的 Vian 正式版可按车机允许的方式覆盖升级。</p></details>
         </div>

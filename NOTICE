@@ -31,17 +31,12 @@ as identified by its upstream comments (commit
 Source: https://github.com/jquast/wcwidth
 See licenses/wcwidth-MIT.txt for the retained copyright and license text.
 
-Vosk and JNA
-------------
-Vosk Android 0.3.47 is a runtime dependency under Apache License 2.0.
-Source: https://github.com/alphacep/vosk-api
-JNA 5.13.0 is a transitive dependency with an Apache-2.0 or LGPL-2.1-or-later
-license choice. VianAgent uses the Apache-2.0 option.
-Source: https://github.com/java-native-access/jna/tree/5.13.0
-
-The optional vosk-model-small-cn-0.22 model is downloaded separately; its
-publisher lists it under Apache License 2.0:
-https://alphacephei.com/vosk/models
+Historical note on removed dependencies
+---------------------------------------
+Vosk Android 0.3.47 and its transitive dependency JNA 5.13.0 were removed in
+v1.9.0 when legacy offline wake-word support was retired in favor of MOSS-Live.
+The retained license file under licenses/JNA-5.13.0-LICENSE.txt remains for
+historical commit provenance only.
 
 See licenses/README.md for source links, additional dependency information,
 and the scope of these notices. External reference articles and their images
