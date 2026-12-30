@@ -12,6 +12,8 @@
 
 ## 当前在册
 
+- [2026-12-30-android9-handoff-codex.md](./2026-12-30-android9-handoff-codex.md) — v1.8.0 已支持 Android 9 安装，签名与更新清单已核对，实车待验
+
 - [2026-12-29-auto-update-handoff-codex.md](./2026-12-29-auto-update-handoff-codex.md) — v1.7.1 自动检查更新已发布，已核验签名和公开清单，待实车复验
 
 - [2026-12-29-vehicle-adaptation-handoff-codex.md](./2026-12-29-vehicle-adaptation-handoff-codex.md) — v1.7.0 车辆适配已发布，离车验证完成，待复核真车读取及配置启用
