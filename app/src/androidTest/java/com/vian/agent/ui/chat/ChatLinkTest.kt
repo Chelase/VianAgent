@@ -6,12 +6,10 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import com.vian.agent.R
 import com.vian.agent.runtime.RuntimeStatus
 import com.vian.agent.ui.components.VianAppShell
 import com.vian.agent.ui.components.VianDestination
 import com.vian.agent.ui.theme.VianAgentTheme
-import com.vian.agent.ui.voice.VoiceUiState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Rule
@@ -33,7 +31,6 @@ class ChatLinkTest {
                         entries = entries,
                         status = RuntimeStatus.EMPTY.copy(llmConfigured = true, llmDescribe = "fixture"),
                         busy = false,
-                        voiceState = VoiceUiState(blockedReasonRes = R.string.voice_err_no_service),
                         onOpenSettings = {},
                         onSend = {},
                         onVoiceToggle = {},

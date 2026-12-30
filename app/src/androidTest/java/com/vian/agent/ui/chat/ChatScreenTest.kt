@@ -6,12 +6,12 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.platform.app.InstrumentationRegistry
 import com.vian.agent.R
+import com.vian.agent.core.moss.MossLiveUiState
+import com.vian.agent.core.moss.MossSessionPhase
 import com.vian.agent.runtime.RuntimeStatus
 import com.vian.agent.ui.components.VianAppShell
 import com.vian.agent.ui.components.VianDestination
 import com.vian.agent.ui.theme.VianAgentTheme
-import com.vian.agent.ui.voice.VoicePhase
-import com.vian.agent.ui.voice.VoiceUiState
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -31,8 +31,14 @@ class ChatScreenTest {
         compose.setContent {
             VianAgentTheme(darkTheme = true) {
                 VianAppShell(VianDestination.Chat, false, {}) {
-                    ChatScreen(entries, RuntimeStatus.EMPTY.copy(llmConfigured = true, llmDescribe = "UI test fixture"),
-                        false, VoiceUiState(blockedReasonRes = R.string.voice_err_no_service), {}, { sent = it }, {})
+                    ChatScreen(
+                        entries = entries,
+                        status = RuntimeStatus.EMPTY.copy(llmConfigured = true, llmDescribe = "UI test fixture"),
+                        busy = false,
+                        onOpenSettings = {},
+                        onSend = { sent = it },
+                        onVoiceToggle = {},
+                    )
                 }
             }
         }
@@ -58,12 +64,19 @@ class ChatScreenTest {
         var requests = 0
         compose.setContent {
             VianAgentTheme {
-                ChatScreen(emptyList(), RuntimeStatus.EMPTY, false,
-                    VoiceUiState(needsPermission = true, blockedReasonRes = R.string.voice_err_permission),
-                    {}, {}, { requests++ })
+                ChatScreen(
+                    entries = emptyList(),
+                    status = RuntimeStatus.EMPTY,
+                    busy = false,
+                    onOpenSettings = {},
+                    onSend = {},
+                    onVoiceToggle = { requests++ },
+                    hasMicPermission = false,
+                    mossConfigured = true,
+                )
             }
         }
-        val label = InstrumentationRegistry.getInstrumentation().targetContext.getString(R.string.voice_action_listen)
+        val label = InstrumentationRegistry.getInstrumentation().targetContext.getString(R.string.moss_action_start)
         compose.onNodeWithContentDescription(label).assertIsEnabled().performClick()
         assertEquals(1, requests)
     }
@@ -72,8 +85,14 @@ class ChatScreenTest {
         var opened = false
         compose.setContent {
             VianAgentTheme {
-                ChatScreen(emptyList(), RuntimeStatus.EMPTY, false, VoiceUiState(),
-                    { opened = true }, { error("No model configured") }, {})
+                ChatScreen(
+                    entries = emptyList(),
+                    status = RuntimeStatus.EMPTY,
+                    busy = false,
+                    onOpenSettings = { opened = true },
+                    onSend = { error("No model configured") },
+                    onVoiceToggle = {},
+                )
             }
         }
         val context = InstrumentationRegistry.getInstrumentation().targetContext
@@ -87,20 +106,34 @@ class ChatScreenTest {
 
     @Test fun partialSpeechKeepsKeyboardDraftAndCannotBeSubmittedTwice() {
         var sent: String? = null
-        val voice = mutableStateOf(VoiceUiState(usable = true))
+        val moss = mutableStateOf(MossLiveUiState())
         compose.setContent {
             VianAgentTheme {
-                ChatScreen(emptyList(), RuntimeStatus.EMPTY.copy(llmConfigured = true),
-                    false, voice.value, {}, { sent = it }, {})
+                ChatScreen(
+                    entries = emptyList(),
+                    status = RuntimeStatus.EMPTY.copy(llmConfigured = true),
+                    busy = false,
+                    onOpenSettings = {},
+                    onSend = { sent = it },
+                    onVoiceToggle = {},
+                    mossState = moss.value,
+                    mossConfigured = true,
+                )
             }
         }
         compose.onNode(hasSetTextAction()).performTextInput("draft")
-        compose.runOnIdle { voice.value = voice.value.copy(phase = VoicePhase.LISTENING, partial = "spoken") }
-        compose.onAllNodesWithText("spoken").assertCountEquals(1)
+        compose.runOnIdle {
+            moss.value = MossLiveUiState(
+                phase = MossSessionPhase.READY,
+                isUserSpeaking = true,
+                liveUserTranscript = "spoken",
+            )
+        }
+        compose.onAllNodesWithText("spoken", substring = true).assertCountEquals(2)
         compose.onNodeWithText("draft").assertExists()
         compose.onNode(hasSetTextAction()).performImeAction()
         assertEquals(null, sent)
-        compose.runOnIdle { voice.value = VoiceUiState(usable = true) }
+        compose.runOnIdle { moss.value = MossLiveUiState() }
         compose.onNodeWithText("spoken").assertDoesNotExist()
         compose.onNode(hasSetTextAction()).performImeAction()
         assertEquals("draft", sent)
@@ -116,7 +149,6 @@ class ChatScreenTest {
                     entries = entries.value,
                     status = RuntimeStatus.EMPTY.copy(llmConfigured = true),
                     busy = busy.value,
-                    voiceState = VoiceUiState(),
                     onOpenSettings = {},
                     onSend = {},
                     onVoiceToggle = {},

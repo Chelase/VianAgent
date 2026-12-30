@@ -90,7 +90,7 @@
 |---|---|
 | [core/](./mechanisms/core/README.md) | 系统总览、需求与风险、Agent 能力架构 |
 | [ui/](./mechanisms/ui/README.md) | 主题 token、共享外壳、终端与工程师面板 |
-| [voice/](./mechanisms/voice/README.md) | 语音识别/播报/指令、离线唤醒 |
+| [voice/](./mechanisms/voice/README.md) | MOSS-Live 实时全双工语音、音频焦点与行驶遮罩 |
 | [platform/](./mechanisms/platform/README.md) | 开机常驻、模型配置 CLI、第三方应用 |
 | [network/](./mechanisms/network/README.md) | 联网抓取与 AOC 接入 |
 | [release/](./mechanisms/release/README.md) | 签名发版、检查更新、官网与 Pages |

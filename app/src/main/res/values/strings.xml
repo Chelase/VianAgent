@@ -70,68 +70,6 @@
     <string name="panel_action_refresh">刷新</string>
     <string name="value_unavailable">不可用</string>
 
-    <!-- 语音交互：状态灯文案、失败原因、指令回执 -->
-    <string name="voice_action_listen">说话</string>
-    <string name="voice_action_listening">聆听中…（点按结束）</string>
-    <string name="voice_action_thinking">思考中…</string>
-    <string name="voice_action_speaking">播报中…（点按打断）</string>
-    <string name="voice_action_waiting">等一下，马上继续听…</string>
-    <string name="voice_notice_focus_suspended">被其他音频占用，结束后自动继续</string>
-    <string name="voice_err_no_service">本机没有语音识别服务，暂不能用语音</string>
-    <string name="voice_err_permission">未授予麦克风权限，语音不可用</string>
-    <string name="voice_err_audio_busy">麦克风被占用，稍后再试</string>
-    <string name="voice_notice_no_match">没听清，请再说一次</string>
-    <string name="voice_notice_timeout">没听到说话</string>
-    <string name="voice_notice_failed">识别失败，请重试</string>
-    <string name="voice_notice_thinking">正在处理上一问，请稍候</string>
-    <string name="voice_notice_interrupted">已打断播报</string>
-    <string name="voice_ack_new_session">已新开会话</string>
-    <string name="voice_ack_open_settings">正在打开设置</string>
-    <string name="voice_ack_close_settings">已关闭设置</string>
-    <string name="voice_ack_go_home">已返回首页</string>
-    <string name="voice_ack_use_mcp">正在列出 MCP 工具来源</string>
-    <string name="voice_ack_use_skill">已按技能「%1$s」执行</string>
-    <string name="voice_skill_missing">没有这个技能：%1$s</string>
-    <string name="voice_heard">听到：%1$s</string>
-    <string name="settings_section_voice">语音</string>
-    <string name="settings_voice_tts">语音播报回答</string>
-    <string name="settings_voice_continuous">连续对话</string>
-    <string name="settings_voice_barge_in">说话打断播报</string>
-    <string name="settings_voice_barge_in_hint">需要设备能消除喇叭回声，否则我会把自己的播报听成人声、自己打断自己；不确定就别开。</string>
-    <string name="settings_voice_privacy">录音只进识别管道，不保存也不上传；只有识别出的文本交给模型。</string>
-
-    <!-- 离线唤醒词（Vosk KWS）：唤醒词本身不翻译，中英界面都认同一句中文口令 -->
-    <string name="settings_voice_wake">语音唤醒「%1$s」</string>
-    <string name="settings_agent_name">Agent 名字</string>
-    <string name="settings_agent_name_save">保存名字</string>
-    <string name="settings_agent_name_hint">唤醒词由这个名字生成。中文名字识别最稳；英文名受限于普通话声学模型，命中率需真机调。</string>
-    <string name="settings_wake_variants">唤醒说法（可多选）</string>
-    <string name="settings_wake_variant_hello">你好%1$s</string>
-    <string name="settings_wake_variant_hi">Hi %1$s</string>
-    <string name="settings_wake_variant_bare">只喊名字：%1$s</string>
-    <string name="settings_wake_variant_bare_risk">只喊名字最容易误唤醒：平时聊天提到名字就会叫醒它。</string>
-    <string name="settings_voice_wake_hint">开启后常驻麦克风只判“是不是叫我”，判定在车机本地完成，音频不出车机、不落盘。需要先下载约 42MB 中文小模型。</string>
-    <string name="wake_needs_model">还没下载唤醒模型，暂时开不了</string>
-    <string name="wake_model_download">下载唤醒模型（约 42MB，建议在 Wi‑Fi 下）</string>
-    <string name="wake_model_retry">重新下载</string>
-    <string name="wake_model_downloading">唤醒模型下载中：%1$d%%</string>
-    <string name="wake_model_downloading_unknown">唤醒模型下载中…</string>
-    <string name="wake_model_ready">唤醒模型已就绪</string>
-    <string name="wake_err_download_failed">唤醒模型下载失败，请检查网络后重试</string>
-    <string name="notification_wake_listening">正在听唤醒词「%1$s」（本地判定，音频不出车机）</string>
-
-    <!-- 唤醒调试（工程师模式）：真车调命中率用的观测，只在内存里。 -->
-    <string name="section_wake_debug">唤醒调试</string>
-    <string name="wake_debug_phrases">当前说法</string>
-    <string name="wake_debug_phrases_none">未启用（先在设置里开语音唤醒）</string>
-    <string name="wake_debug_hits">命中</string>
-    <string name="wake_debug_misses">未命中</string>
-    <string name="wake_debug_reset">清零</string>
-    <string name="wake_debug_empty">暂无结果：对着麦克风喊唤醒词</string>
-    <string name="wake_debug_result_hit">%1$s · 命中</string>
-    <string name="wake_debug_result_miss">%1$s · 未命中</string>
-    <string name="wake_debug_result_empty">（空）</string>
-
     <!-- 驾驶态诊断（工程师模式）：把"读不到驾驶态"从静默 UNKNOWN 变成可见告警。 -->
     <string name="section_drive_diag">系统驾驶限制</string>
     <string name="drive_diag_state">当前状态</string>
@@ -176,42 +114,6 @@
     <string name="drive_mask_back_home">返回首页</string>
     <string name="drive_entry_unavailable">驾驶受限时不可用</string>
 
-    <!-- 语音指令词表：有意同时收中英文，与界面语言无关，故只在默认资源里定义一份。 -->
-    <string-array name="voice_cmd_new_session" translatable="false">
-        <item>新开会话</item>
-        <item>重新开始</item>
-        <item>清空对话</item>
-        <item>new session</item>
-        <item>clear chat</item>
-        <item>start over</item>
-    </string-array>
-    <string-array name="voice_cmd_open_settings" translatable="false">
-        <item>打开设置</item>
-        <item>进入设置</item>
-        <item>open settings</item>
-    </string-array>
-    <string-array name="voice_cmd_close_settings" translatable="false">
-        <item>关闭设置</item>
-        <item>退出设置</item>
-        <item>close settings</item>
-    </string-array>
-    <string-array name="voice_cmd_go_home" translatable="false">
-        <item>返回首页</item>
-        <item>回到首页</item>
-        <item>go home</item>
-    </string-array>
-    <string-array name="voice_cmd_use_mcp" translatable="false">
-        <item>使用MCP</item>
-        <item>打开MCP</item>
-        <item>用MCP工具</item>
-        <item>use mcp</item>
-    </string-array>
-    <string-array name="voice_cmd_use_skill_prefix" translatable="false">
-        <item>使用技能</item>
-        <item>用技能</item>
-        <item>调用技能</item>
-        <item>use skill</item>
-    </string-array>
     <string name="section_system">系统</string>
     <string name="section_device">设备</string>
     <string name="section_platform">平台</string>
@@ -275,7 +177,6 @@
     <string name="nav_panel">面板</string>
     <string name="nav_engineer">工程</string>
     <string name="home_version">应用版本</string>
-    <string name="home_voice">语音输入</string>
     <string name="home_vehicle">车辆与设备</string>
     <string name="chat_model_ready">模型已就绪</string>
     <string name="chat_model_missing">模型未配置</string>
@@ -293,10 +194,6 @@
     <string name="ask_user_free_text">或直接输入你的回答</string>
     <string name="ask_user_send">发送</string>
     <string name="ask_user_skip">跳过</string>
-    <string name="settings_capabilities">能力总览 · 本机</string>
-    <string name="settings_capability_asr">语音识别</string>
-    <string name="settings_capability_tts">语音播报</string>
-    <string name="settings_capability_hint">不可用的语音开关已禁用。停车时可在对话页打字，语音功能需要本机具备对应的识别或播报服务。</string>
     <!-- 内置浏览器页 -->
     <string name="nav_browser">浏览器</string>
     <string name="browser_title">浏览器</string>
@@ -432,7 +329,8 @@
     <string name="engineer_a11y_status">无障碍服务</string>
     <string name="engineer_overlay_status">玻璃悬浮窗权限</string>
     <string name="engineer_ime_status">中文辅助输入法</string>
-    <string name="engineer_moss_mode">语音引擎模式</string>
+    <string name="engineer_moss_config">MOSS-Live 配置</string>
+    <string name="engineer_moss_unconfigured">未配置（缺少 API Key）</string>
     <string name="engineer_moss_phase">MOSS-Live 会话状态</string>
     <string name="engineer_control_probe">刷新探测</string>
     <string name="engineer_control_bootstrap">一键自引导</string>
@@ -447,6 +345,17 @@
     <string name="car_control_bootstrap_done">车机控制自引导已完成（通道：%1$s）</string>
     <string name="car_control_bootstrap_offline">本机回环 ADB 离线，已保持无障碍降级状态</string>
     <string name="moss_live_mode_label">MOSS-Live 实时全双工</string>
-    <string name="moss_classic_mode_label">Classic 本地系统语音</string>
     <string name="moss_live_permission_needed">需要麦克风权限才能启动 MOSS-Live 实时语音</string>
+    <string name="moss_live_not_configured">未配置 MOSS-Live，请驻车后前往设置填写 API Key</string>
+    <string name="moss_action_start">开启实时语音</string>
+    <string name="moss_action_stop">结束实时语音</string>
+    <string name="moss_action_interrupt">打断播报</string>
+    <string name="moss_status_connecting">正在连接 MOSS-Live…</string>
+    <string name="moss_status_reconnecting">正在重连 MOSS-Live…</string>
+    <string name="moss_status_listening">MOSS-Live 聆听中…（点按结束）</string>
+    <string name="moss_status_speaking">MOSS-Live 播报中…（点按打断）</string>
+    <string name="moss_status_muted">麦克风已静音</string>
+    <string name="moss_status_paused">MOSS-Live 会话已暂停</string>
+    <string name="moss_status_focus_suspended">被其他音频占用，结束后自动恢复</string>
+    <string name="moss_status_tool">正在调用工具：%1$s</string>
 </resources>

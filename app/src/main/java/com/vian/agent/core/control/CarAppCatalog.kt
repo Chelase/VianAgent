@@ -149,6 +149,24 @@ object CarAppCatalog {
             displayName = "无线投屏",
             aliases = listOf("投屏", "无线投屏", "dlna"),
         ),
+        CatalogEntry(
+            packageName = "com.shihab.diplay",
+            launchActivity = null,
+            displayName = "DiPlay",
+            aliases = listOf("carplay", "car play", "diplay", "苹果互联", "苹果carplay"),
+        ),
+        CatalogEntry(
+            packageName = "com.shihab.diplay.hudtest",
+            launchActivity = null,
+            displayName = "DiPlay Test",
+            aliases = listOf("diplay test", "diplay phone", "diplay hudtest", "carplay", "car play", "diplay", "苹果互联", "苹果carplay"),
+        ),
+        CatalogEntry(
+            packageName = "cn.manstep.phonemirrorBox",
+            launchActivity = null,
+            displayName = "AutoKit",
+            aliases = listOf("autokit", "carlinkit", "车连易", "carplay", "car play", "苹果互联", "苹果carplay"),
+        ),
     )
 
     private val PACKAGE_REGEX = Regex("""^[a-zA-Z][a-zA-Z0-9_]*(\.[a-zA-Z0-9_]+)+$""")

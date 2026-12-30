@@ -3,11 +3,124 @@
     <string name="settings_mcp_delete_prompt">Delete “%1$s”?</string>
     <string name="settings_mcp_confirm">Confirm deletion</string>
     <string name="settings_mcp_cancel">Cancel</string>
-    <string name="settings_tts_unavailable">This device has no speech synthesis service.</string>
-    <string name="settings_echo_hint">Requires echo cancellation so the assistant does not interrupt its own playback.</string>
-    <string name="settings_wake_label">Voice wake</string>
-    <string name="settings_wake_notice">When enabled, the microphone stays on. Wake phrases are detected on this device. Audio is never stored.</string>
-    <string name="settings_name_note">Wake phrases use this name. Chinese names work best.</string>
-    <string name="settings_wake_install">Download wake model (about 42 MB)</string>
-    <string name="settings_bare_note">Mentioning this name in conversation can wake the assistant.</string>
+
+    <!-- Mira Blue-White Automotive Master-Detail Control Deck strings -->
+    <string name="settings_eyebrow">VEHICLE SYSTEM</string>
+    <string name="settings_deck_title">System Settings</string>
+
+    <string name="settings_eyebrow_model">LLM ENGINE</string>
+    <string name="settings_header_model">LLM Endpoint &amp; Model</string>
+    <string name="settings_desc_model">Configure OpenAI-compatible endpoint, model ID, and API key</string>
+    <string name="settings_eyebrow_moss_live">MOSS-LIVE VOICE</string>
+    <string name="settings_header_moss_live">MOSS-Live Full-Duplex Voice</string>
+    <string name="settings_desc_moss_live">Real-time voice channel, cloud voices, AAOS audio routing, and persona</string>
+    <string name="settings_eyebrow_car_control">CAR SKYDIVE</string>
+    <string name="settings_header_car_control">Car Skydive Vehicle Control</string>
+    <string name="settings_desc_car_control">Loopback ADB, accessibility tree, HUD overlay, and safety guardrails</string>
+    <string name="settings_section_carplay">CarPlay</string>
+    <string name="settings_eyebrow_carplay">CARPLAY LINK</string>
+    <string name="settings_header_carplay">CarPlay Lightweight Link</string>
+    <string name="settings_desc_carplay">DiPlay receiver discovery, preference routing, read-only hardware probe, and voice launch</string>
+    <string name="settings_eyebrow_mcp">MCP PROTOCOL</string>
+    <string name="settings_header_mcp">MCP External Tool Sources</string>
+    <string name="settings_desc_mcp">Connect remote MCP servers to extend assistant tool capabilities</string>
+    <string name="settings_eyebrow_general">SYSTEM PREFERENCES</string>
+    <string name="settings_header_general">Preferences &amp; Diagnostics</string>
+    <string name="settings_desc_general">Cockpit appearance, app language, updates, and read-only diagnostics</string>
+
+    <string name="settings_status_unconfigured">Not configured</string>
+    <string name="settings_status_configured">Configured</string>
+    <string name="settings_status_mcp_count">%1$d servers</string>
+    <string name="settings_status_mcp_none">None added</string>
+    <string name="settings_status_car_ready">Dual-engine ready</string>
+    <string name="settings_status_car_adb">ADB only</string>
+    <string name="settings_status_car_a11y">A11y only</string>
+    <string name="settings_status_car_unavailable">Unavailable</string>
+    <string name="settings_status_moss_online">Live online</string>
+    <string name="settings_status_moss_connecting">Connecting</string>
+    <string name="settings_status_moss_error">Error</string>
+    <string name="settings_status_carplay_streaming">Stream active</string>
+    <string name="settings_status_carplay_launched">Launched</string>
+    <string name="settings_status_carplay_ready">%1$s · Ready</string>
+    <string name="settings_status_carplay_ready_generic">Ready</string>
+    <string name="settings_status_carplay_disabled">%1$s · Disabled</string>
+    <string name="settings_status_carplay_not_installed">Not installed</string>
+
+    <string name="settings_panel_appearance_eyebrow">DISPLAY &amp; LOCALE</string>
+    <string name="settings_panel_appearance_title">Appearance &amp; Language</string>
+    <string name="settings_theme_cockpit_light">Blue-White</string>
+    <string name="settings_theme_cockpit_dark">Sapphire Dark</string>
+    <string name="settings_theme_hint">Blue-White is the crisp default cabin workbench; Sapphire Dark reduces night glare and applies immediately</string>
+    <string name="settings_panel_update_eyebrow">SOFTWARE UPDATE</string>
+    <string name="settings_panel_update_title">Software Update</string>
+    <string name="settings_panel_engineer_eyebrow">DIAGNOSTICS</string>
+    <string name="settings_panel_engineer_title">Engineer Diagnostics</string>
+
+    <string name="settings_panel_model_active_eyebrow">ACTIVE ENGINE</string>
+    <string name="settings_panel_model_active_title">Active Configuration</string>
+    <string name="settings_model_summary_model">Active Model</string>
+    <string name="settings_model_summary_endpoint">Endpoint</string>
+    <string name="settings_model_summary_key">Credential</string>
+    <string name="settings_panel_model_form_eyebrow">CREDENTIALS &amp; ENDPOINT</string>
+    <string name="settings_panel_model_form_title">Service Credentials</string>
+    <string name="settings_model_key_set">Stored (masked)</string>
+    <string name="settings_model_key_empty">Empty</string>
+
+    <string name="settings_panel_mcp_add_eyebrow">REGISTER SOURCE</string>
+    <string name="settings_panel_mcp_add_title">Add or Edit Source</string>
+    <string name="settings_panel_mcp_list_eyebrow">CONNECTED REGISTRY</string>
+    <string name="settings_panel_mcp_list_title">Registered MCP Sources</string>
+
+    <!-- Lightweight CarPlay (DiPlay Reference) settings page strings -->
+    <string name="carplay_panel_overview_eyebrow">RECEIVER OVERVIEW</string>
+    <string name="carplay_panel_overview_title">Receiver Overview &amp; Launch</string>
+    <string name="carplay_badge_stream_active">Stream active</string>
+    <string name="carplay_badge_app_launched">Receiver launched</string>
+    <string name="carplay_badge_ready">Receiver ready</string>
+    <string name="carplay_badge_no_receiver">Not installed</string>
+    <string name="carplay_no_receiver_title">No installed receiver detected</string>
+    <string name="carplay_no_receiver_hint">Install DiPlay (com.shihab.diplay) or a dongle companion app on the head unit, or enter a custom package below</string>
+    <string name="carplay_launched_honest_note">External receiver launched; Vian will not report an active CarPlay session until a verified stream signal is received</string>
+    <string name="carplay_stream_active_note">Verified CarPlay stream activity observed</string>
+    <string name="carplay_receiver_unavailable_note">Selected receiver is currently “%1$s”. Enable it in system settings or pick another ready receiver</string>
+    <string name="carplay_action_open">Open CarPlay</string>
+    <string name="carplay_action_refresh">Re-probe</string>
+
+    <string name="carplay_panel_routing_eyebrow">RECEIVER ROUTING</string>
+    <string name="carplay_panel_routing_title">Receiver Selection &amp; Custom Package</string>
+    <string name="carplay_auto_select_title">Auto-select (Prefer DiPlay)</string>
+    <string name="carplay_auto_select_subtitle">Automatically picks the first ready app in priority order: DiPlay → DiPlay Test → AutoKit → Custom</string>
+    <string name="carplay_receiver_state_ready">Ready</string>
+    <string name="carplay_receiver_state_disabled">Disabled</string>
+    <string name="carplay_receiver_state_launch_unavailable">No launcher</string>
+    <string name="carplay_receiver_state_not_installed">Not installed</string>
+    <string name="carplay_custom_pkg_label">Custom receiver package name (e.g. OEM CarPlay app)</string>
+    <string name="carplay_custom_pkg_save">Save custom package</string>
+    <string name="carplay_custom_pkg_clear">Clear</string>
+    <string name="carplay_embed_observe_title">DiPlay EMBED_MAP service detection</string>
+    <string name="carplay_embed_observe_detected">Read-only public service probe on Android 11+; DiPlay EMBED_MAP service detected</string>
+    <string name="carplay_embed_observe_not_detected">Read-only public service probe on Android 11+; DiPlay EMBED_MAP service not detected</string>
+    <string name="carplay_embed_observe_unsupported">Requires Android 11+ (API 30) for EMBED_MAP service detection</string>
+
+    <string name="carplay_panel_hardware_eyebrow">HARDWARE PROBE</string>
+    <string name="carplay_panel_hardware_title">Head-Unit Hardware Capabilities (Read-Only)</string>
+    <string name="carplay_cap_usb_host">USB Host</string>
+    <string name="carplay_cap_usb_host_desc">Required for wired CarPlay and USB dongle adapters</string>
+    <string name="carplay_cap_bluetooth">Bluetooth</string>
+    <string name="carplay_cap_bluetooth_desc">Wireless CarPlay handshake and iAP2 control channel</string>
+    <string name="carplay_cap_wifi">Wi-Fi</string>
+    <string name="carplay_cap_wifi_desc">Wireless projection transport and head-unit hotspot</string>
+    <string name="carplay_cap_wifi_5ghz">5 GHz Wi-Fi</string>
+    <string name="carplay_cap_wifi_5ghz_desc">High-bandwidth low-latency video and audio streaming</string>
+    <string name="carplay_cap_embed_map">Android 11+ Map Embed Service</string>
+    <string name="carplay_cap_embed_map_ready">Platform supported (API 30+) · DiPlay EMBED_MAP service detected</string>
+    <string name="carplay_cap_embed_map_platform_only">Platform supported (API 30+) · DiPlay EMBED_MAP service not detected</string>
+    <string name="carplay_cap_embed_map_unsupported">Android version below API 30; service unavailable</string>
+    <string name="carplay_support_yes">Supported</string>
+    <string name="carplay_support_no">Unsupported</string>
+    <string name="carplay_support_unknown">Unknown</string>
+
+    <string name="carplay_panel_about_eyebrow">LIGHTWEIGHT BOUNDARIES</string>
+    <string name="carplay_panel_about_title">Lightweight Edition Scope</string>
+    <string name="carplay_about_body">Vian Lightweight CarPlay integrates DiPlay (com.shihab.diplay) as the primary external receiver and supports AutoKit or custom packages. To keep Vian lean and compliant, no GPL protocol stack, MFi private keys, or third-party APK installers are bundled. Install DiPlay or your dongle app on the head unit, then launch here or say “Open CarPlay” via MOSS-Live; return via the receiver or say “Return to Vian”.</string>
 </resources>

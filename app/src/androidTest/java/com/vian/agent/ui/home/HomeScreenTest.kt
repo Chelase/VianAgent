@@ -23,7 +23,6 @@ import com.vian.agent.system.vehicle.VehicleBatteryReading
 import com.vian.agent.system.vehicle.VehicleMotion
 import com.vian.agent.system.vehicle.VehicleStatus
 import com.vian.agent.ui.theme.VianAgentTheme
-import com.vian.agent.ui.voice.VoiceUiState
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -49,8 +48,9 @@ class HomeScreenTest {
                         battery = VehicleBatteryReading(0), fuelLiters = 12.5, fuelPercent = 25,
                         odometerKm = 12345.6, rangeKm = 258.7, speedKmh = 0.0, motion = VehicleMotion.Parked,
                     ),
-                    agentName = "Echo",
-                    voiceState = VoiceUiState(needsPermission = true),
+                    assistantName = "Echo",
+                    hasMicPermission = false,
+                    mossConfigured = true,
                     onChatClick = { clicks += "chat" },
                     onVoiceClick = { clicks += "mic" },
                 )
@@ -73,7 +73,7 @@ class HomeScreenTest {
         compose.onNodeWithText(context.getString(R.string.vehicle_speed_kmh, 0.0)).assertExists()
         compose.onNodeWithText(context.getString(R.string.home_mic_permission)).assertExists()
         compose.onNodeWithText(context.getString(R.string.home_open_chat)).performClick()
-        compose.onNodeWithContentDescription(context.getString(R.string.voice_action_listen))
+        compose.onNodeWithContentDescription(context.getString(R.string.moss_action_start))
             .assertIsEnabled().performClick()
         assertEquals(listOf("chat", "mic"), clicks)
     }
@@ -87,7 +87,8 @@ class HomeScreenTest {
                     driveRestricted = true,
                     vehicleStatus = VehicleStatus(motion = VehicleMotion.Moving),
                     onVehiclePermissionClick = { error("No permission request while restricted") },
-                    voiceState = VoiceUiState(needsPermission = true),
+                    hasMicPermission = false,
+                    mossConfigured = true,
                     onChatClick = {},
                     onVoiceClick = {},
                 )
@@ -98,8 +99,8 @@ class HomeScreenTest {
         compose.onNodeWithText(context.getString(R.string.vehicle_permission_action)).assertDoesNotExist()
         compose.onNodeWithText(context.getString(R.string.status_drive_mode_driving)).assertExists()
         compose.onNodeWithText(context.getString(R.string.status_drive_mode_parked)).assertDoesNotExist()
-        compose.onNodeWithContentDescription(context.getString(R.string.voice_action_listen)).assertIsNotEnabled()
-        compose.onNodeWithText(context.getString(R.string.voice_err_permission)).assertExists()
+        compose.onNodeWithContentDescription(context.getString(R.string.moss_action_start)).assertIsNotEnabled()
+        compose.onNodeWithText(context.getString(R.string.moss_live_permission_needed)).assertExists()
     }
 
     @Test
@@ -157,7 +158,7 @@ class HomeScreenTest {
                 Box(Modifier.width(320.dp)) {
                     HomeScreen(
                         systemInfo = info,
-                        voiceState = VoiceUiState(blockedReasonRes = R.string.voice_err_no_service),
+                        mossConfigured = false,
                         onChatClick = {},
                         onVoiceClick = {},
                     )
@@ -166,7 +167,7 @@ class HomeScreenTest {
         }
         compose.onNodeWithText(context.getString(R.string.status_drive_mode_parked)).assertDoesNotExist()
         compose.onNodeWithText(context.getString(R.string.vehicle_percent, 81)).assertDoesNotExist()
-        for (label in listOf(R.string.voice_err_no_service, R.string.status_drive_mode_unknown, R.string.vehicle_odometer)) {
+        for (label in listOf(R.string.moss_live_not_configured, R.string.status_drive_mode_unknown, R.string.vehicle_odometer)) {
             compose.onNodeWithText(context.getString(label)).performScrollTo().assertIsDisplayed()
         }
     }

@@ -3,11 +3,124 @@
     <string name="settings_mcp_delete_prompt">删除来源“%1$s”？</string>
     <string name="settings_mcp_confirm">确认删除</string>
     <string name="settings_mcp_cancel">取消</string>
-    <string name="settings_tts_unavailable">本机未提供语音播报服务。</string>
-    <string name="settings_echo_hint">设备需要支持回声消除，否则播报可能被误判为人声。</string>
-    <string name="settings_wake_label">语音唤醒</string>
-    <string name="settings_wake_notice">开启后麦克风持续监听，唤醒词在本机识别，音频不保存。</string>
-    <string name="settings_name_note">名字会用于生成唤醒词，建议使用中文。</string>
-    <string name="settings_wake_install">下载唤醒模型（约 42 MB）</string>
-    <string name="settings_bare_note">日常对话提到名字也可能唤醒助手。</string>
+
+    <!-- 蓝白原生座舱主从设置中控台文案 -->
+    <string name="settings_eyebrow">VEHICLE SYSTEM</string>
+    <string name="settings_deck_title">系统设置</string>
+
+    <string name="settings_eyebrow_model">LLM ENGINE</string>
+    <string name="settings_header_model">对话模型与接口</string>
+    <string name="settings_desc_model">配置 OpenAI 兼容模型服务地址、模型标识与鉴权密钥</string>
+    <string name="settings_eyebrow_moss_live">MOSS-LIVE VOICE</string>
+    <string name="settings_header_moss_live">MOSS-Live 全双工语音</string>
+    <string name="settings_desc_moss_live">实时语音通道、云端音色、车载音频路由与助手人设</string>
+    <string name="settings_eyebrow_car_control">CAR SKYDIVE</string>
+    <string name="settings_header_car_control">Car Skydive 跨应用操控</string>
+    <string name="settings_desc_car_control">回环 ADB、无障碍语义树、悬浮确认层与安全红线策略</string>
+    <string name="settings_section_carplay">CarPlay</string>
+    <string name="settings_eyebrow_carplay">CARPLAY LINK</string>
+    <string name="settings_header_carplay">CarPlay 轻量化互联</string>
+    <string name="settings_desc_carplay">DiPlay 外部接收端探测、偏好路由、只读硬件能力与语音快捷启动</string>
+    <string name="settings_eyebrow_mcp">MCP PROTOCOL</string>
+    <string name="settings_header_mcp">MCP 外部工具来源</string>
+    <string name="settings_desc_mcp">接入远程 MCP 服务以扩展对话与车机工具能力</string>
+    <string name="settings_eyebrow_general">SYSTEM PREFERENCES</string>
+    <string name="settings_header_general">系统偏好与诊断</string>
+    <string name="settings_desc_general">座舱主题、界面语言、版本更新与只读工程诊断</string>
+
+    <string name="settings_status_unconfigured">未配置</string>
+    <string name="settings_status_configured">已配置</string>
+    <string name="settings_status_mcp_count">%1$d 个服务</string>
+    <string name="settings_status_mcp_none">未添加</string>
+    <string name="settings_status_car_ready">双引擎就绪</string>
+    <string name="settings_status_car_adb">仅 ADB</string>
+    <string name="settings_status_car_a11y">仅无障碍</string>
+    <string name="settings_status_car_unavailable">未就绪</string>
+    <string name="settings_status_moss_online">会话在线</string>
+    <string name="settings_status_moss_connecting">连接中</string>
+    <string name="settings_status_moss_error">连接异常</string>
+    <string name="settings_status_carplay_streaming">投屏活跃</string>
+    <string name="settings_status_carplay_launched">已打开</string>
+    <string name="settings_status_carplay_ready">%1$s · 就绪</string>
+    <string name="settings_status_carplay_ready_generic">就绪</string>
+    <string name="settings_status_carplay_disabled">%1$s · 已禁用</string>
+    <string name="settings_status_carplay_not_installed">未安装</string>
+
+    <string name="settings_panel_appearance_eyebrow">DISPLAY &amp; LOCALE</string>
+    <string name="settings_panel_appearance_title">外观与语言</string>
+    <string name="settings_theme_cockpit_light">蓝白日间</string>
+    <string name="settings_theme_cockpit_dark">深蓝夜航</string>
+    <string name="settings_theme_hint">默认蓝白日间呈现通透高对比座舱工作台，深蓝夜航适合夜间低眩光驾驶；切换后立即生效</string>
+    <string name="settings_panel_update_eyebrow">SOFTWARE UPDATE</string>
+    <string name="settings_panel_update_title">应用更新</string>
+    <string name="settings_panel_engineer_eyebrow">DIAGNOSTICS</string>
+    <string name="settings_panel_engineer_title">工程师诊断</string>
+
+    <string name="settings_panel_model_active_eyebrow">ACTIVE ENGINE</string>
+    <string name="settings_panel_model_active_title">当前生效配置</string>
+    <string name="settings_model_summary_model">当前模型</string>
+    <string name="settings_model_summary_endpoint">服务地址</string>
+    <string name="settings_model_summary_key">鉴权密钥</string>
+    <string name="settings_panel_model_form_eyebrow">CREDENTIALS &amp; ENDPOINT</string>
+    <string name="settings_panel_model_form_title">服务接入参数</string>
+    <string name="settings_model_key_set">已存储（掩码保护）</string>
+    <string name="settings_model_key_empty">未填写</string>
+
+    <string name="settings_panel_mcp_add_eyebrow">REGISTER SOURCE</string>
+    <string name="settings_panel_mcp_add_title">添加或编辑来源</string>
+    <string name="settings_panel_mcp_list_eyebrow">CONNECTED REGISTRY</string>
+    <string name="settings_panel_mcp_list_title">已登记 MCP 来源</string>
+
+    <!-- CarPlay 轻量版（DiPlay 参考）设置专页文案 -->
+    <string name="carplay_panel_overview_eyebrow">RECEIVER OVERVIEW</string>
+    <string name="carplay_panel_overview_title">接收端总览与一键启动</string>
+    <string name="carplay_badge_stream_active">投屏活跃</string>
+    <string name="carplay_badge_app_launched">已打开接收端</string>
+    <string name="carplay_badge_ready">接收端就绪</string>
+    <string name="carplay_badge_no_receiver">未安装接收端</string>
+    <string name="carplay_no_receiver_title">未检测到已安装的接收端</string>
+    <string name="carplay_no_receiver_hint">请先在车机自行安装 DiPlay（com.shihab.diplay）或盒子配套应用，或在下方填写自定义包名</string>
+    <string name="carplay_launched_honest_note">已启动外部接收端应用；未收到可靠 CarPlay 投屏流信号前，不会标为已连接</string>
+    <string name="carplay_stream_active_note">已检测到活跃的 CarPlay 投屏流信号</string>
+    <string name="carplay_receiver_unavailable_note">当前所选接收端状态为「%1$s」，请检查应用启用状态或改选其他已就绪接收端</string>
+    <string name="carplay_action_open">打开 CarPlay</string>
+    <string name="carplay_action_refresh">重新探测</string>
+
+    <string name="carplay_panel_routing_eyebrow">RECEIVER ROUTING</string>
+    <string name="carplay_panel_routing_title">接收端选择与自定义包名</string>
+    <string name="carplay_auto_select_title">自动选择（优先 DiPlay）</string>
+    <string name="carplay_auto_select_subtitle">按 DiPlay → DiPlay 测试版 → AutoKit → 自定义顺序自动挑选就绪接收端</string>
+    <string name="carplay_receiver_state_ready">就绪</string>
+    <string name="carplay_receiver_state_disabled">已禁用</string>
+    <string name="carplay_receiver_state_launch_unavailable">无启动入口</string>
+    <string name="carplay_receiver_state_not_installed">未安装</string>
+    <string name="carplay_custom_pkg_label">自定义接收端包名（如原厂 CarPlay 或其他兼容应用）</string>
+    <string name="carplay_custom_pkg_save">保存自定义包名</string>
+    <string name="carplay_custom_pkg_clear">清空</string>
+    <string name="carplay_embed_observe_title">DiPlay EMBED_MAP 服务状态检测</string>
+    <string name="carplay_embed_observe_detected">仅在 Android 11+ 只读探测公开服务；当前已检测到 DiPlay EMBED_MAP 服务</string>
+    <string name="carplay_embed_observe_not_detected">仅在 Android 11+ 只读探测公开服务；当前未检测到 DiPlay EMBED_MAP 服务</string>
+    <string name="carplay_embed_observe_unsupported">当前系统低于 Android 11，不支持 EMBED_MAP 服务探测</string>
+
+    <string name="carplay_panel_hardware_eyebrow">HARDWARE PROBE</string>
+    <string name="carplay_panel_hardware_title">车机硬件能力探测（只读）</string>
+    <string name="carplay_cap_usb_host">USB Host</string>
+    <string name="carplay_cap_usb_host_desc">有线 CarPlay / USB 互联盒子所需主机模式</string>
+    <string name="carplay_cap_bluetooth">蓝牙</string>
+    <string name="carplay_cap_bluetooth_desc">无线 CarPlay 握手与 iAP2 引导通道</string>
+    <string name="carplay_cap_wifi">Wi-Fi</string>
+    <string name="carplay_cap_wifi_desc">无线投屏与车载热点传输链路</string>
+    <string name="carplay_cap_wifi_5ghz">5 GHz Wi-Fi</string>
+    <string name="carplay_cap_wifi_5ghz_desc">高带宽低延迟无线画面与音频传输</string>
+    <string name="carplay_cap_embed_map">Android 11+ 地图嵌入服务</string>
+    <string name="carplay_cap_embed_map_ready">平台支持（API 30+）· 已探测到 DiPlay EMBED_MAP 服务</string>
+    <string name="carplay_cap_embed_map_platform_only">平台支持（API 30+）· 未探测到 DiPlay EMBED_MAP 服务</string>
+    <string name="carplay_cap_embed_map_unsupported">当前 Android 版本低于 API 30，不支持该服务</string>
+    <string name="carplay_support_yes">支持</string>
+    <string name="carplay_support_no">不支持</string>
+    <string name="carplay_support_unknown">未知</string>
+
+    <string name="carplay_panel_about_eyebrow">LIGHTWEIGHT BOUNDARIES</string>
+    <string name="carplay_panel_about_title">轻量版说明与边界</string>
+    <string name="carplay_about_body">Vian 轻量版以 DiPlay（com.shihab.diplay）为主参考外部接收端，并兼容 AutoKit 与自定义包名。本应用保持轻内核与合规边界：不内置 GPL 协议栈、不打包 MFi 私钥、不分发或静默安装第三方 APK。车机自行安装 DiPlay 或盒子配套应用后，可在此一键打开或通过 MOSS-Live 语音说“打开 CarPlay”启动；退出时在接收端返回车机或说“返回维安”。</string>
 </resources>

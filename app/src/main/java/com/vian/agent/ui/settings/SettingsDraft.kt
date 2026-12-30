@@ -16,7 +16,5 @@ class SettingsDraft {
     var apiKey by mutableStateOf("")
     var mcpName by mutableStateOf("")
     var mcpUrl by mutableStateOf("")
-    var agentNameDraft by mutableStateOf("")
     internal var modelDraftEdited = false
-    internal var agentNameEdited = false
 }

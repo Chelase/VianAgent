@@ -13,7 +13,6 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.vian.agent.core.moss.MossAudioRoutingMode
 import com.vian.agent.core.moss.MossLiveConfig
 import com.vian.agent.core.moss.MossScenarioPreset
-import com.vian.agent.core.moss.VoiceEngineMode
 import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -26,17 +25,17 @@ import kotlinx.coroutines.flow.stateIn
 
 private val Context.mossSettingsDataStore: DataStore<Preferences> by preferencesDataStore(name = "moss_live_prefs")
 
-/** MOSS-Live 语音引擎模式与配置快照（`toString` 隐去 API Key）。 */
+/** MOSS-Live 语音配置快照（`toString` 隐去 API Key）。 */
 data class MossSettingsSnapshot(
-    val voiceEngineMode: VoiceEngineMode = VoiceEngineMode.CLASSIC,
     val config: MossLiveConfig = MossLiveConfig(),
 )
 
 /**
  * MOSS-Live 1.1 独立私有 DataStore 持久化。
  *
- * 与 `LlmConfigStore` / `VoiceSettingsStore` 一致，使用应用私有 DataStore Preferences；
+ * 与 `LlmConfigStore` 一致，使用应用私有 DataStore Preferences；
  * API Key 仅存于此私有存储与 WebSocket/HTTP `Authorization` 请求头中，绝不打印日志。
+ * 旧版持久化中的遗留键（如 `voice_engine_mode`）在反序列化时自动忽略，保证向后兼容。
  */
 class MossSettingsStore(context: Context) {
 
@@ -53,10 +52,6 @@ class MossSettingsStore(context: Context) {
             started = SharingStarted.Eagerly,
             initialValue = MossSettingsSnapshot(),
         )
-
-    suspend fun setVoiceEngineMode(mode: VoiceEngineMode) {
-        appContext.mossSettingsDataStore.edit { it[KEY_VOICE_ENGINE_MODE] = mode.name }
-    }
 
     suspend fun saveConfig(config: MossLiveConfig) {
         appContext.mossSettingsDataStore.edit { prefs ->
@@ -150,10 +145,6 @@ class MossSettingsStore(context: Context) {
     }
 
     private fun decodeSnapshot(prefs: Preferences): MossSettingsSnapshot {
-        val mode = prefs[KEY_VOICE_ENGINE_MODE]
-            ?.let { raw -> VoiceEngineMode.entries.firstOrNull { it.name == raw } }
-            ?: VoiceEngineMode.CLASSIC
-
         val routing = prefs[KEY_AUDIO_ROUTING]
             ?.let { raw -> MossAudioRoutingMode.entries.firstOrNull { it.name == raw } }
             ?: MossAudioRoutingMode.CAR_ASSISTANT
@@ -184,11 +175,10 @@ class MossSettingsStore(context: Context) {
             timeZone = prefs[KEY_TIME_ZONE]?.takeIf { it.isNotBlank() }
                 ?: MossLiveConfig.DEFAULT_TIME_ZONE,
         )
-        return MossSettingsSnapshot(voiceEngineMode = mode, config = config)
+        return MossSettingsSnapshot(config = config)
     }
 
     private companion object {
-        val KEY_VOICE_ENGINE_MODE = stringPreferencesKey("voice_engine_mode")
         val KEY_API_KEY = stringPreferencesKey("api_key")
         val KEY_ENDPOINT_URL = stringPreferencesKey("endpoint_url")
         val KEY_VOICES_URL = stringPreferencesKey("voices_url")

@@ -50,7 +50,7 @@ data class MossLiveUiState(
     val errorMessage: String? = null,
     val usageAudioMs: Long = 0L,
 ) {
-    /** 只要实时会话处于连接/就绪/待机/重连任一活动态即 true，用于通知 `WakeWordGate` 让路与界面态展示。 */
+    /** 只要实时会话处于连接/就绪/待机/重连任一活动态即 true，用于前台服务保活与界面态展示。 */
     val isSessionActive: Boolean
         get() = phase == MossSessionPhase.CONNECTING ||
             phase == MossSessionPhase.READY ||

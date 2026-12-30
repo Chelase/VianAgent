@@ -1,5 +1,8 @@
 package com.vian.agent.ui.theme
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
@@ -7,12 +10,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowCompat
 
 /**
- * VianAgent 主题（v11「Kiln Porcelain」）：瓷釉日间（主脸） + 墨蓝夜间。
- * 实色窑变钴蓝，无大面积渐变。色值来源见 Color.kt。主题状态存 ThemeStore（DataStore，唯一真相），
+ * Vian Mira Blue-White 主题：
+ * 默认 Mira Azure-White（蓝白原生工作台）+ 手动切换 Mira Midnight Sapphire（深蓝夜航）。
+ * 色值来源见 Color.kt。主题状态存 ThemeStore（DataStore，唯一真相），
  * 切换由设置页触发并重建 Activity，Composable 内不持有主题状态。
  */
 
@@ -21,16 +28,21 @@ private val VianLightColorScheme = lightColorScheme(
     onPrimary = VianOnAccentLight,
     primaryContainer = VianAccentDimLight,
     onPrimaryContainer = VianOnContainerLight,
-    secondaryContainer = VianAccentDimLight,
-    onSecondaryContainer = VianOnContainerLight,
     secondary = VianAccentSecondaryLight,
     onSecondary = VianOnAccentLight,
+    secondaryContainer = VianAccentDimLight,
+    onSecondaryContainer = VianOnContainerLight,
+    tertiary = VianAmberAccentLight,
+    onTertiary = VianOnAccentLight,
+    tertiaryContainer = VianAmberSurfaceLight,
+    onTertiaryContainer = VianAmberAccentLight,
     background = VianBgPrimaryLight,
     onBackground = VianTextPrimaryLight,
     surface = VianBgSecondaryLight,
     onSurface = VianTextPrimaryLight,
     surfaceVariant = VianBgTertiaryLight,
     onSurfaceVariant = VianTextSecondaryLight,
+    surfaceContainerLow = VianBgSecondaryLight,
     surfaceContainer = VianBgTertiaryLight,
     surfaceContainerHigh = VianBgElevatedLight,
     surfaceContainerHighest = VianBgElevatedLight,
@@ -47,28 +59,36 @@ private val VianDarkColorScheme = darkColorScheme(
     onPrimary = VianOnAccentDark,
     primaryContainer = VianAccentDimDark,
     onPrimaryContainer = VianOnContainerDark,
-    secondaryContainer = VianAccentDimDark,
-    onSecondaryContainer = VianOnContainerDark,
     secondary = VianAccentSecondaryDark,
     onSecondary = VianOnAccentDark,
+    secondaryContainer = VianAccentDimDark,
+    onSecondaryContainer = VianOnContainerDark,
+    tertiary = VianAmberAccentDark,
+    onTertiary = Color(0xFF1A1002),
+    tertiaryContainer = VianAmberSurfaceDark,
+    onTertiaryContainer = VianAmberAccentDark,
     background = VianBgPrimaryDark,
     onBackground = VianTextPrimaryDark,
     surface = VianBgSecondaryDark,
     onSurface = VianTextPrimaryDark,
     surfaceVariant = VianBgTertiaryDark,
     onSurfaceVariant = VianTextSecondaryDark,
+    surfaceContainerLow = VianBgSecondaryDark,
     surfaceContainer = VianBgTertiaryDark,
     surfaceContainerHigh = VianBgElevatedDark,
     surfaceContainerHighest = VianBgElevatedDark,
     outline = VianBorderMediumDark,
     outlineVariant = VianBorderSubtleDark,
     error = VianStatusErrorDark,
-    onError = VianTextPrimaryDark,
+    onError = Color(0xFF1D0608),
     errorContainer = VianErrorSurfaceDark,
     onErrorContainer = VianStatusErrorDark,
 )
 
-/** Material3 色板覆盖不到的扩展 token（语义状态、层级文本、瓷轨、终端），两主题各一份。 */
+/**
+ * Material3 色板之外的 Vian 扩展 token：
+ * 保留所有既有字段与座舱精工材质字段，统一适配 Mira Azure-White 与 Midnight Sapphire。
+ */
 @Immutable
 data class VianExtendedColors(
     val statusSuccess: Color,
@@ -86,6 +106,15 @@ data class VianExtendedColors(
     val terminalBackground: Color,
     val terminalForeground: Color,
     val isDark: Boolean,
+    val panelBackground: Color,
+    val panelElevated: Color,
+    val wellBackground: Color,
+    val specularBorder: Color,
+    val accentGlow: Color,
+    val amberAccent: Color,
+    val amberSurface: Color,
+    val railActiveBg: Color,
+    val railIndicator: Color,
 )
 
 private val VianLightExtendedColors = VianExtendedColors(
@@ -104,6 +133,15 @@ private val VianLightExtendedColors = VianExtendedColors(
     terminalBackground = VianTerminalBackgroundLight,
     terminalForeground = VianTerminalForeground,
     isDark = false,
+    panelBackground = VianBgSecondaryLight,
+    panelElevated = VianBgElevatedLight,
+    wellBackground = VianBgTertiaryLight,
+    specularBorder = VianSpecularBorderLight,
+    accentGlow = VianAccentGlowLight,
+    amberAccent = VianAmberAccentLight,
+    amberSurface = VianAmberSurfaceLight,
+    railActiveBg = VianRailActiveBgLight,
+    railIndicator = VianRailIndicatorLight,
 )
 
 private val VianDarkExtendedColors = VianExtendedColors(
@@ -122,9 +160,18 @@ private val VianDarkExtendedColors = VianExtendedColors(
     terminalBackground = VianTerminalBackground,
     terminalForeground = VianTerminalForeground,
     isDark = true,
+    panelBackground = VianBgSecondaryDark,
+    panelElevated = VianBgElevatedDark,
+    wellBackground = VianBgTertiaryDark,
+    specularBorder = VianSpecularBorderDark,
+    accentGlow = VianAccentGlowDark,
+    amberAccent = VianAmberAccentDark,
+    amberSurface = VianAmberSurfaceDark,
+    railActiveBg = VianRailActiveBgDark,
+    railIndicator = VianRailIndicatorDark,
 )
 
-private val LocalVianExtendedColors = staticCompositionLocalOf { VianDarkExtendedColors }
+private val LocalVianExtendedColors = staticCompositionLocalOf { VianLightExtendedColors }
 
 /** 在 [VianAgentTheme] 作用域内读取扩展色 token。 */
 val VianTheme: VianExtendedColors
@@ -137,6 +184,15 @@ fun VianAgentTheme(
     darkTheme: Boolean = false,
     content: @Composable () -> Unit,
 ) {
+    val view = LocalView.current
+    if (!view.isInEditMode) {
+        SideEffect {
+            val window = view.context.findActivity()?.window ?: return@SideEffect
+            val controller = WindowCompat.getInsetsController(window, view)
+            controller.isAppearanceLightStatusBars = !darkTheme
+            controller.isAppearanceLightNavigationBars = !darkTheme
+        }
+    }
     val extendedColors = if (darkTheme) VianDarkExtendedColors else VianLightExtendedColors
     CompositionLocalProvider(LocalVianExtendedColors provides extendedColors) {
         MaterialTheme(
@@ -145,4 +201,10 @@ fun VianAgentTheme(
             content = content,
         )
     }
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
 }

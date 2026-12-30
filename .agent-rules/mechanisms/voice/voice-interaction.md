@@ -1,136 +1,109 @@
-# 语音交互机制（识别 / 播报 / 连续对话 / 语音指令 / 行驶遮罩）
+# 语音交互机制（MOSS-Live 1.1 全双工实时语音与行驶遮罩）
 
-> 离线唤醒词另见 [`wake-word-kws.md`](./wake-word-kws.md)：那是常驻服务里的另一条链路，
-> 只有"命中之后"与本机制相接。
+> 本项目已彻底移除旧版系统 Android `SpeechRecognizer` / `TextToSpeech`（Classic 模式）以及 Vosk 离线唤醒词（KWS）依赖与代码，**MOSS-Live 1.1 全双工实时语音**是当前唯一的语音交互引擎。
 
 ## 结论
 
-对话页用系统语音服务做识别与播报，识别文本先过一层本地指令解析：命中固定指令就地执行、不进模型，
-其余文本与键盘输入走同一条发送通路进 Agent 引擎；连续对话自己走（播报→静默 1s→再听，8s 不说话收工），
-音频焦点由**整条会话**持有并在被导航/媒体抢走时挂起回路，行驶受限时非首页一律盖全屏语音遮罩。
+应用通过进程级 `VianLiveHub` 托管 MOSS-Live 1.1 实时全双工语音会话：基于 WebSocket 协议收发 `16 kHz` PCM16 上行音频与 `48 kHz` PCM16 下行播报，支持随时插话打断（基于硬件已播帧账本 `PlaybackLedger` 回报精准 `played_audio_ms`）、工具调用（车控 Car Skydive / 界面指令 / 车况 / 联网检索）与后台前台服务保活；音频焦点由 `MossAudioCoordinator` 统一持有并在被导航/通话抢走时静默挂起等待自动恢复；行驶受限时非首页一律覆盖 `DriveVoiceMask` 全屏语音遮罩。
 
 ## 涉及对象
 
-| 层 | 文件/表 | 角色 |
+| 层 | 文件 | 角色 |
 |---|---|---|
-| UI | `ui/chat/ChatScreen.kt` | 输入行左侧麦克风按钮 + 状态行；部分识别结果直接落到输入框 |
-| UI | `ui/voice/VoiceControls.kt` | 灯语化麦克风控件（尺寸档位由调用方给）与状态/回执行；话筒字形自绘，不引图标库 |
-| UI | `ui/voice/DriveVoiceMask.kt` | 行驶受限全屏遮罩：状态灯 + ≥72dp 大麦克风 + 返回首页，吃掉一切手势 |
-| UI | `ui/voice/VoiceController.kt` | 状态机：`IDLE → LISTENING → (指令 \| THINKING) → SPEAKING → WAITING → LISTENING …`，含超时/打断/焦点挂起 |
-| UI | `ui/voice/VoiceState.kt` | `VoicePhase`（含 `WAITING`）+ `VoiceUiState`（Compose 唯一真相源，文案一律资源 id） |
-| UI | `ui/voice/VoiceVocabulary.kt` | 从资源装配指令词表 |
-| Core | `core/voice/VoiceCommand.kt` / `VoiceCommandParser.kt` | 指令模型 + 纯函数解析（无 Android 依赖，可单测） |
-| Core | `core/voice/SpeechChannels.kt` | `SpeechTranscriber` / `SpeechSynthesizer` / `VoiceFocusHandle` 接口 + `VoiceError` |
-| System | `system/voice/AndroidSpeechTranscriber.kt` | 系统 `SpeechRecognizer` 封装（流式部分结果） |
-| System | `system/voice/AndroidSpeechSynthesizer.kt` | 系统 `TextToSpeech` 封装；**不碰焦点**（焦点归会话） |
-| System | `system/voice/AndroidVoiceFocus.kt` | 会话级 `AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK`，被抢时回调 |
-| System | `system/CarUxRestrictionsReader.kt` | 驾驶限制三态只读（`UNKNOWN/UNRESTRICTED/RESTRICTED`） |
-| Data | `data/store/VoiceSettingsStore.kt` | 播报 / 连续 / 打断 / 唤醒四个开关（DataStore 唯一真相） |
-| 入口 | `MainActivity.kt` | 创建释放通道与状态机；指令执行；权限申请；遮罩接线；唤醒落地点 |
+| Core | `core/moss/MossLiveConfig.kt` | MOSS-Live 配置模型（API Key 脱敏摘要、音色、语速/音量增益、场景节奏、语言、DSP/AAOS 路由、Persona 与指令） |
+| Core | `core/moss/MossLiveState.kt` | `MossSessionPhase`、`MossTranscriptItem`、`MossLiveUiState`（UI 观察的不可变状态快照） |
+| Core | `core/moss/MossProtocol.kt` | MOSS-Live 1.1 纯 Kotlin 协议编解码（平铺顶层 JSON、`tagged-v1` 音频帧 `0x00 + 640B`、语种归一化） |
+| Core | `core/moss/MossLiveSession.kt` | 实时会话状态机（双门禁握手、20ms 推流节拍、断线重连/1008 降级、打断与工具批处理） |
+| Core | `core/moss/MossAudioPorts.kt` | 纯 Kotlin 音频采集、播放、焦点端口接口与 RMS 音量计算 `computePcm16Level` |
+| Core | `core/moss/MossTransport.kt` | WebSocket 传输端口抽象 |
+| Core | `core/moss/PlaybackLedger.kt` | 下行 48kHz 音频块硬件消费帧账本，计算打断瞬间精准 `played_audio_ms` |
+| System | `system/moss/OkHttpMossTransport.kt` | 基于 OkHttp 的 WebSocket 连接实现（`Authorization` 头携带 Key） |
+| System | `system/moss/PcmAudioCapturer.kt` | `AudioRecord` 16kHz 单声道采集与严格 640B（20ms）重分帧，含硬件 AEC/NS/AGC 挂载 |
+| System | `system/moss/PcmAudioPlayer.kt` | `AudioTrack` 48kHz 单声道流式播放、静音预填充、单调已播帧统计与原子 `flush()` |
+| System | `system/moss/MossAudioCoordinator.kt` | 车机音频焦点协调器（单份可复用 `USAGE_ASSISTANT` + `AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK`，按需切换/还原 `MODE_IN_COMMUNICATION`） |
+| System | `system/moss/MossVoiceCatalogClient.kt` | 云端音色目录拉取客户端（`GET /v1/audio/voices`） |
+| System | `system/CarUxRestrictionsReader.kt` | 驾驶限制三态只读（`UNKNOWN` / `UNRESTRICTED` / `RESTRICTED`） |
+| Runtime | `runtime/live/VianLiveHub.kt` | 进程级单例枢纽：装配 `MossLiveSession`、`MossSettingsStore`、`VianMossToolBridge` 与 `SkydiveController`，跨 Activity/Service 保活 |
+| Runtime | `runtime/moss/VianMossToolBridge.kt` | MOSS 工具执行桥接（车控 Skydive、界面指令 `go_home`/`open_settings`/`new_session`、车况、系统信息、联网搜索） |
+| Service | `service/AgentForegroundService.kt` | 常驻前台服务：`ensureRunning()` 拉起；监听 MOSS-Live 活动态并在 Android 14+ 动态升降级 `microphone\|mediaPlayback` 前台类型与通知文案，同时驱动悬浮控车层 |
+| Data | `data/store/MossSettingsStore.kt` | `moss_live_prefs` 私有 DataStore 持久化；反序列化自动忽略历史遗留键（如旧 `voice_engine_mode`）保证升级不崩 |
+| UI | `ui/live/MossLivePanel.kt` | 共享 `MossAcousticOrb`、`MossLiveStatusStrip` 与 `SkydiveInAppBanner` |
+| UI | `ui/voice/DriveVoiceMask.kt` | 行驶受限全屏语音遮罩：直连 `MossLiveUiState` / `mossConfigured` / `hasMicPermission`，吃掉全部底层手势 |
+| UI | `ui/home/HomeScreen.kt` / `ui/chat/ChatScreen.kt` | 首页主舞台与对话页伴随声学核心/实时字幕同步（MOSS 最终转写自动折入对话流 `entries`） |
+| UI | `ui/settings/MossLiveForm.kt` / `ui/settings/SettingsScreen.kt` | MOSS-Live 独立配置页（API Key、地址、音色目录、播报调优、AAOS 音频路由、角色与指令、在线测试） |
+| UI | `ui/engineer/EngineerModeScreen.kt` | 只读诊断卡展示脱敏配置摘要（`maskedSummary()`）、音频路由与实时会话阶段 |
+| 入口 | `MainActivity.kt` | 权限检查与申请、未配置跳转设置、`toggleMossVoice()` 调度、界面指令挂载、转写同步与行驶遮罩接线 |
 
 ## 运行链路
 
 ```
-[点麦克风] ChatScreen.onVoiceToggle / DriveVoiceMask.onMicClick
-   ├─ state.needsPermission → Activity 结果启动器申请 RECORD_AUDIO → refreshAvailability()
-   └─ 否则 VoiceController.toggle()
-          ├─ IDLE      → startSession() → ensureFocus() → startListening()
-          ├─ WAITING   → goIdle()（用户不想继续就立刻收，静默计时作废）
-          ├─ LISTENING → transcriber.stop()          // 让识别器结算，交给 onFinal
-          ├─ THINKING  → 只给回执文案，不重复发问
-          └─ SPEAKING  → interruptPlayback() → synthesizer.stop() → startListening()
+[触发入口] HomeScreen.onVoiceClick / ChatScreen.onVoiceToggle / DriveVoiceMask.onMicClick
+   ├─ 未配置（!config.isConfigured）
+   │    ├─ 驻车 → 跳设置页 MOSS-Live 分区
+   │    └─ 行驶受限 → 按钮禁用或提示需驻车配置
+   ├─ 缺 RECORD_AUDIO 权限
+   │    ├─ 驻车 → ActivityResultLauncher 申请权限，通过后自动拉起会话
+   │    └─ 行驶受限 → 禁止弹系统授权框，提示需麦克风权限
+   ├─ 会话未启动 → AgentForegroundService.ensureRunning(ctx) → VianLiveHub.startMossLive()
+   ├─ 助手正在播报 → VianLiveHub.cancelMossResponse()（发送 response.cancel 打断）
+   └─ 会话已活跃 → VianLiveHub.stopMossLive()（优雅发送 session.close 挂断）
 
-[聆听] startListening() 一次做三件事
-   ├─ ensureFocus()：会话第一次开麦才 claim 焦点（重复 claim 会把自己踢成 LOSS）
-   ├─ 起 8s 无语音计时：到点仍 LISTENING 且 partial 为空 → cancel() → goIdle(超时文案)
-   └─ transcriber.start(onPartial/onFinal/onError)
-          onPartial 非空 → 取消 8s 计时（人在说就不催）+ 上屏
-          onFinal → 阶段仍是 LISTENING 才认（迟到的最终结果一律丢弃）
-          onError → goIdle(对应原因)，不卡状态
+[会话握手与全双工流] MossLiveSession
+   connect(config) → attach_session → (可选 change_voice，8s 超时软降级)
+   → 并行发送 media.mode(tagged-v1) / media.configure(pcm16, 48k, playback="client") / session.update
+   → 双门禁齐备（session.updated 且 media.configured 均无错误）
+   → MossAudioCoordinator.acquire() + PcmAudioPlayer.setup() + PcmAudioCapturer.start() → READY
+   → 20ms 节拍推送 0x00 + 640B PCM16（静音或焦点挂起时停推）
+   → 下行音频按 response.audio.context 分块喂入播放器，轮询硬件帧回执 playback.chunk.completed / playback.completed
+   → 打断（response.audio.stop）时原子 flush() 并上报精准 playback.stopped(played_audio_ms)
 
-[一轮回答] AgentEvent.Completed → VoiceController.onAnswer(text)
-   ├─ awaitingFocus → 不抢播：suspendLoop() 等 GAIN，文字回答本来就在页面上
-   ├─ 播报开 → ensureFocus() → SPEAKING → TextToSpeech.speak
-   │      └─ onDone/onStop → afterSpeaking()（阶段已被打断带走就不重复起聆听）
-   │             ├─ 连续模式 → WAITING + 1s 防自听静默 → startListening()
-   │             └─ 否则 → goIdle()（交还焦点）
-   ├─ 播报关 → 直接 finishTurn()
-   └─ bargeInEnabled && continuous → probeForBargeIn()：播报期间另起一路只听 partial 的探针
-          首个非空 partial → interruptPlayback()（探针的 onFinal/onError 一律不提交结果）
+[焦点挂起与恢复] MossAudioCoordinator
+   AUDIOFOCUS_LOSS* → onFocusLost() → 暂停麦流上传（isSuspendedByFocus=true），保持 WebSocket 不断且**不放弃焦点**
+   AUDIOFOCUS_GAIN  → onFocusGained() → 自动恢复采集与上行
+   会话结束/release → abandonAudioFocusRequest(同一 request 对象) + 还原 AudioManager.mode
 
-[指令] onFinal → VoiceCommandParser.parse(text, vocab)
-   ├─ 命中 → goIdle + 回执 → onCommand → 清对话 / 跳设置 / 回首页 / 按技能名发送
-   └─ 未命中 → THINKING → onQuery → AgentRuntime.send(query)
+[前台保活与悬浮控车] AgentForegroundService.watchLiveOverlayAndFgs()
+   combine(skydiveController.hudState, mossSession.state)
+   → 更新 SkydiveOverlayManager + 通知栏文案（运行中明确提示音频流发往已配置服务端）
+   → Android 14+ 按 mossState.isSessionActive 动态升降级 FOREGROUND_SERVICE_TYPE_MICROPHONE|MEDIA_PLAYBACK
 
-[焦点] AndroidVoiceFocus 是会话唯一持有者
-   被导航/媒体抢走 → onAudioFocusLost() → suspendLoop()
-      cancel 识别 + stop 播报 + 作废计时 + suspendedByFocus=true，灯回 IDLE 但**不交还焦点**
-      （交了就拿不到 GAIN，回路永远醒不过来）
-   系统给回 GAIN → onAudioFocusGained() → 仍可用则 startListening()，否则 goIdle(原因)
-   回 IDLE / release() → abandonAudioFocusRequest（复用同一个 request 对象）
-
-[行驶受限] CarUxRestrictionsReader.restriction
-   ├─ RESTRICTED && destination != Home → DriveVoiceMask 盖满
-   │      被盖页面继续组合（条目与会话不丢）但 invisibleToUser()，根节点吃掉全部手势
-   ├─ Home → 终端/工程师行禁用 + 原因；「驾驶模式」行按三态如实显示
-   └─ 真值注入不了时：--ez com.vian.agent.extra.PREVIEW_DRIVE_RESTRICTED true 走查同一套布局
-
-[唤醒接入点] WakeWordGate.wakes / MainActivity.EXTRA_VOICE_WAKE
-   → destination = Chat → VoiceController.startFromWake()（与点麦克风同一条通路）
+[行驶受限] CarUxRestrictionsReader.restriction / VehicleMotion.Moving
+   driveRestricted && destination != Home → DriveVoiceMask 盖满全屏
+   └─ 根节点 pointerInput 消费全部手势，底页保留组合但 hideFromAccessibility()
 ```
 
 ## 使用点
 
-- 对话页输入行：与键盘输入共用 `ChatConsole.submit()`，语音只是另一种输入方式。
-- 行驶遮罩：盖在对话/浏览器/设置/工程师任一非首页页面上，返回首页即解除。
-- `MainActivity.onCreate` 创建通道与状态机（`scope = lifecycleScope`），`onDestroy` 统一 `release()`。
-- 设置页「语音」卡：播报 / 连续对话 / 说话打断 / 语音唤醒四个开关。
-- 引擎侧无感知：语音不新增事件、不改 `AgentEvent` 契约。
+- `MainActivity.kt`：`VianAgentApp` 统一持有 `hasMicPermission`、`mossConfigured`、`mossState`，通过 `toggleMossVoice()` / `startMossLiveWithPermission()` 接入首页、对话页与 `DriveVoiceMask`。
+- `ChatConsole`：挂载 `uiCommandHandler`（`go_home` / `open_settings` / `new_session`），并监听 `mossState.transcripts` 将最终转写同步进统一对话历史。
+- `AgentForegroundService`：在 MOSS-Live 或 Car Skydive 活跃时提供跨应用保活、前台服务类型升降级与悬浮窗静音/挂断控制。
+- `SettingsScreen` → `MossLiveForm`：管理全部 MOSS-Live 凭据、音色、播报参数、AAOS 音频路由与人设指令，提供在线联调测试入口。
+- `EngineerModeScreen`：展示 MOSS-Live 脱敏配置摘要与实时会话状态。
 
 ## 修改点
 
 | 要做什么 | 改哪里 | 怎么改 |
 |---|---|---|
-| 加/改本地指令 | `res/values/strings.xml` 的 `voice_cmd_*` 数组 + `VoiceCommand` | 词表只加资源；新增动作要在 `VoiceCommandParser` 与入口 `runCommand` 各补一支 |
-| 改匹配严格度 | `core/voice/VoiceCommandParser.kt` | 现为整句全等 + 技能前缀；放宽前先想清误判代价 |
-| 换识别/播报实现 | 新增 `SpeechTranscriber`/`SpeechSynthesizer` 实现 | 状态机只认接口，替换实现不动 `VoiceController`；离线 ASR/自建 TTS 走这条路 |
-| 改静默/超时/打断节奏 | `ui/voice/VoiceController` 的 `SILENCE_AFTER_SPEECH_MS` / `NO_SPEECH_TIMEOUT_MS` | 计时一律走注入的 `scope`，单测用虚拟时间推进验证，不许改成 `Handler.postDelayed` |
-| 改焦点策略 | `system/voice/AndroidVoiceFocus.kt` | 只有会话这一处申请焦点；播报侧再加申请就是把回路自己挂起 |
-| 行驶中再裁布局 | `MainActivity` 的遮罩条件 + `HomeScreen.driveRestricted` | 尺寸只走 `VianSizing.driveTarget`，不在界面写 72dp 字面量 |
-| 加语音新文案 | `res/values/strings.xml` + `values-en/strings.xml` | 成对新增；`voice_cmd_*` 词表例外（有意只留一份中英混收） |
+| 调整 MOSS 协议字段/事件 | `core/moss/MossProtocol.kt` + `MossProtocolTest.kt` | 保持平铺顶层 JSON，严禁在 `session.update` 发送 `wake_policy`，补齐单测 |
+| 修改会话握手/重连/打断状态机 | `core/moss/MossLiveSession.kt` + `MossLiveSessionTest.kt` | 所有计时走注入协程 `scope` 与 `clockMs`，纯 Kotlin 单测虚拟时间验证 |
+| 调整车机音频焦点/路由策略 | `system/moss/MossAudioCoordinator.kt` / `PcmAudioPlayer.kt` / `PcmAudioCapturer.kt` | 默认保持 `CAR_ASSISTANT`（`USAGE_ASSISTANT`）与 `forceCommunicationMode=false`，避免劫持蓝牙通话 |
+| 新增 MOSS 语音工具 | `runtime/moss/VianMossToolBridge.kt` | 注册 `MossToolDefinition`（遵守 `executionMode` 与 `readOnly` 约束）并实现执行逻辑 |
+| 修改 MOSS 配置项 | `core/moss/MossLiveConfig.kt` + `data/store/MossSettingsStore.kt` + `ui/settings/MossLiveForm.kt` | 同步 DataStore 键与脱敏 `toString()`/`maskedSummary()`，严禁打印明文 API Key |
+| 调整行驶受限遮罩 | `ui/voice/DriveVoiceMask.kt` + `MainActivity.kt` | 保持直连 `MossLiveUiState`/`mossConfigured`/`hasMicPermission`，触控目标 `>= VianSizing.driveTarget` |
 
 ## 关键约束
 
-1. **音频不出车机**：录音只进系统识别管道，应用不落盘、不缓存、不上传，交给模型的只有识别文本。
-   任何改动不得把原始音频写进文件或网络请求。
-2. **焦点只有一份，归会话**：`USAGE_ASSISTANT` + `AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK`，申请与放弃复用
-   同一个 request 对象（每次新建会让 abandon 失效）；挂起时**不能**交还焦点，回 IDLE/失败/超时必须交还；
-   播报侧再申请焦点就是把回路自己踢挂。
-3. **能力缺失必须渲染禁用态并说明原因**：无语音服务 / 未授权都不可点但可见，原因紧邻其下；
-   只差授权时点击应直接发起授权请求（`needsPermission`）。可用性在 `VoiceController` 构造时定死——
-   遮罩可能盖在任何页面上，没人替它刷新。
-4. **状态机只在主线程驱动，计时走注入的 `scope`**：识别器与 TTS 绑创建线程；识别器每次聆听用新实例
-   （复用实例在部分设备不再回调）；延迟/超时不许换成 `Handler`，否则单测跑不了。
-5. **一次阶段迁移只能有一个驱动者**：播报回调 `afterSpeaking()` 只在阶段仍是 SPEAKING 时接管，
-   打断探针的 `onFinal` 一律丢弃，迟到的最终结果不认——否则一次打断会起两轮聆听并把整句重复提交。
-6. **行驶遮罩必须吃掉手势，被盖页面要继续组合**：Compose 会把事件继续发给被盖住的页面，
-   实测点底层"返回"能把遮罩跳没；遮罩根节点 `pointerInput` 消费全部手势，被盖子树 `invisibleToUser()`
-   但**不卸载**（否则对话条目与终端会话随遮罩上来就丢）。本地指令宁可漏判不误判；
-   语音不改变引擎契约，新事件一律加在 UI/系统层，不进 `core/engine`。
+1. **隐私边界显式披露**：MOSS-Live 仅在用户主动填写 API Key 并开启实时语音会话后才采集并流式上传 16kHz 麦克风 PCM 至用户配置的 MOSS 服务端；未开启会话时不录音不上传；设置页与前台服务通知栏必须明确告知；API Key 仅存于私有 DataStore 与请求头，严禁写入日志或摘要。
+2. **协议硬不变量**：`session.update` 绝不发送 `wake_policy`；`reply_language` 必须经 `normalizeReplyLanguage()` 归一化（`zh-CN` 会被拒）；`response.create` 严格遵守 `call_ids` / `instructions` / `speech` 互斥；`attach_session` 不发 `delegation`。
+3. **单一焦点、成对复用**：`MossAudioCoordinator` 持有唯一一份 `AudioFocusRequest`（`USAGE_ASSISTANT` + `AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK`）；焦点丢失时仅挂起上行、不放弃焦点以等待 `AUDIOFOCUS_GAIN`；退出会话时必须用同一 request 放弃并还原 `AudioManager.mode`。
+4. **敏感操作禁止语音放行**：任何涉及支付、发消息、拨号、删除数据或车辆关键设置的 Car Skydive 动作，必须等待驾驶员在屏幕上手动触控确认，绝不因口头说“好的”自动放行。
+5. **行驶受限安全裁剪**：`driveRestricted` 为真时禁止弹出系统权限窗与键盘入口；非首页强制由 `DriveVoiceMask` 拦截全部手势并隐藏底层无障碍树，同时保留底层 Compose 状态不丢失。
+6. **DataStore 向后兼容**：`MossSettingsStore` 反序列化时只读取有效键，自动忽略升级前残留的旧键（如 `voice_engine_mode`），确保老用户覆盖安装零崩溃。
 
 ## 维护方式
 
-- **新增**：先加 `VoiceCommand` 分支与资源词表 → 补 `VoiceCommandParserTest` → 在入口 `runCommand` 落动作 → 双语补文案。
-- **排查**：按钮灰着看状态行原因（无服务 / 未授权）；点了没反应查 `checkSelfPermission` 是否授到了**运行用户**
-  （AAOS 双用户，`pm grant` 默认只给 user 0，应用常跑在 user 10，要 `pm grant --user 10`）；
-  播报不停查焦点是否成对放弃；识别不回调查是否复用了同一个 `SpeechRecognizer` 实例。
-- **验证**：`./gradlew :app:testDebugUnitTest`（解析器 10 例 + 状态机 28 例，全走假通道不碰 Android）。
-  模拟器：`adb install -r` → 对话页点麦克风 → 无麦克风音频时预期回落到原因文案而不是卡住；
-  行驶遮罩用 `am start -n com.vian.agent/.MainActivity --ez com.vian.agent.extra.PREVIEW_DRIVE_RESTRICTED true`
-  走查（真值注入需要 VHAL 写权限，user 版镜像把 `cmd car_service` 全量屏蔽）；
-  触控尺寸按 `uiautomator dump` 的 bounds 量（160dpi 下 1px=1dp），别用眼睛估；
-  界面文案点击一律先 dump 再按可点击祖先的 bounds 点，按文字节点中心点会打偏。
-- **不可验证项（模拟器）**：说→出字、播报可听、人声打断（需硬件回声消除）。
-  这些只能真机或有麦环境补，交付时按"仅单测覆盖"标注，不得写成已验收。
+- **单测验证**：`./gradlew :app:testDebugUnitTest`（覆盖 `MossProtocolTest`、`MossLiveSessionTest`、`PlaybackLedgerTest`、`ServiceStartReasonTest` 等纯 Kotlin 测试）。
+- **日志排查**：`adb logcat -s VianMossAudioCoord VianAgent.Service` 排查焦点、音频路由、前台服务升降级与会话状态；确认 `dumpsys notification` 中运行通知文案随会话状态切换。
+- **行驶遮罩走查**：真车可用 `adb shell am start -n com.vian.agent/.MainActivity --ez com.vian.agent.extra.PREVIEW_DRIVE_RESTRICTED true` 验证遮罩与大触控目标；禁止使用模拟器。
 
-> 更新时间：2026-10-03（拆出唤醒机制，本篇收敛为交互链路）
+> 更新时间：2026-12-30（彻底移除旧版系统 STT/TTS 与 Vosk 离线唤醒，收敛为 MOSS-Live 唯一语音机制）

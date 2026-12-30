@@ -17,17 +17,10 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.vian.agent.MainActivity
 import com.vian.agent.R
-import com.vian.agent.core.voice.WakeWordEngine
-import com.vian.agent.core.voice.WakeWordGate
-import com.vian.agent.core.voice.WakeWordPhrases
-import com.vian.agent.data.store.VoiceSettingsStore
 import com.vian.agent.runtime.live.VianLiveHub
 import com.vian.agent.system.llm.LlmCliInstaller
 import com.vian.agent.system.llm.LlmStateMirror
 import com.vian.agent.system.overlay.SkydiveOverlayManager
-import com.vian.agent.system.voice.VoskWakeWordEngine
-import com.vian.agent.system.voice.WakeModelInstaller
-import com.vian.agent.system.voice.WakeModelState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -37,39 +30,16 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 
 /**
- * 唤醒监听的启动入口（界面侧与服务侧唯一的接缝）。
- *
- * 服务已经在跑时 `onStartCommand` 只会重算模型状态，不会重复进前台；
- * 服务没起来时才真正把它拉起来。
- */
-object AgentWakeWatcher {
-    fun requestRefresh(context: Context) {
-        val intent = Intent(context, AgentForegroundService::class.java)
-        runCatching { ContextCompat.startForegroundService(context, intent) }
-            .onFailure { Log.w("VianAgent.Service", "唤醒监听拉起失败", it) }
-    }
-}
-
-/**
- * Agent 常驻运行载体。本 Step 只保证「可靠起来、起不来不崩、能看清谁拉起的」，
- * 电源状态处理与状态 checkpoint 属 Batch 1 Step 5。
- *
- * 语音 Phase B 起，这里还托管离线唤醒（KWS）：常驻听只在"开关开 + 模型就绪 + 已授权"
- * 三条同时成立时开始，任一不成立立刻停并释放模型；界面正在跑语音会话时由 [WakeWordGate] 让路。
+ * Agent 常驻运行载体：托管 MOSS-Live 实时语音会话的前台服务保活与 Car Skydive 玻璃悬浮层生命周期。
  */
 class AgentForegroundService : Service() {
 
     private var startCount = 0
     private var foregroundActive = false
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private val settingsStore by lazy { VoiceSettingsStore(this) }
-    private val modelInstaller by lazy { WakeModelInstaller(this, scope) }
     private val liveHub by lazy { VianLiveHub.get(applicationContext) }
     private lateinit var overlayManager: SkydiveOverlayManager
-    private var wakeWatchJob: Job? = null
     private var liveWatchJob: Job? = null
-    private var wakeEngine: WakeWordEngine? = null
-    private var wakePhrases: List<String> = emptyList()
     private var lastMossActive = false
     private var lastSkydiveActive = false
     private var lastSkydiveGoal: String = ""
@@ -112,13 +82,11 @@ class AgentForegroundService : Service() {
         // 幂等：已在前台则不重复调用 startForeground，避免刷新通知造成闪烁
         if (foregroundActive) {
             Log.d(TAG, "Already in foreground, skip startForeground")
-            modelInstaller.refresh()
             watchLiveOverlayAndFgs()
             return START_STICKY
         }
 
         return if (enterForeground()) {
-            watchWakeWord()
             watchLiveOverlayAndFgs()
             START_STICKY
         } else {
@@ -130,9 +98,6 @@ class AgentForegroundService : Service() {
 
     override fun onDestroy() {
         foregroundActive = false
-        stopWakeWord()
-        wakeWatchJob?.cancel()
-        wakeWatchJob = null
         liveWatchJob?.cancel()
         liveWatchJob = null
         liveHub.setOverlayScreenshotHooks(null, null)
@@ -145,85 +110,6 @@ class AgentForegroundService : Service() {
     }
 
     override fun onBind(intent: Intent?) = null
-
-    // ---- 离线唤醒（KWS）----
-
-    /** 幂等：只装一次监听协程，之后开关/模型/名字/说法/闸门任一变化都会自动重算该不该听。 */
-    private fun watchWakeWord() {
-        if (wakeWatchJob != null) return
-        wakeWatchJob = scope.launch {
-            combine(
-                settingsStore.settings,
-                modelInstaller.state,
-                WakeWordGate.paused,
-            ) { settings, model, paused ->
-                WakePlan(
-                    listening = settings.wakeWordEnabled && model is WakeModelState.Ready && !paused,
-                    phrases = WakeWordPhrases.build(settings.agentName, settings.wakeVariants),
-                )
-            }.collect { plan ->
-                when {
-                    !plan.listening || plan.phrases.isEmpty() -> stopWakeWord()
-                    wakePhrases != plan.phrases -> {
-                        // 说法变了要重建识别器：受限语法是构造时定死的
-                        stopWakeWord()
-                        startWakeWord(plan.phrases)
-                    }
-                }
-            }
-        }
-    }
-
-    private data class WakePlan(val listening: Boolean, val phrases: List<String>)
-
-    private fun startWakeWord(phrases: List<String>) {
-        val modelPath = modelInstaller.readyModelPath() ?: return
-        val engine = VoskWakeWordEngine(
-            context = this,
-            modelPath = modelPath,
-            phrases = phrases,
-            scope = scope,
-        )
-        wakeEngine = engine
-        wakePhrases = phrases
-        engine.start(
-            onWake = { onWakeWordHeard() },
-            onError = { error ->
-                Log.w(TAG, "Wake word stopped: $error")
-                stopWakeWord()
-            },
-        )
-        refreshNotification()
-        Log.i(TAG, "Wake word listening started")
-    }
-
-    private fun stopWakeWord() {
-        val engine = wakeEngine ?: return
-        wakeEngine = null
-        wakePhrases = emptyList()
-        engine.release()
-        refreshNotification()
-        Log.i(TAG, "Wake word listening stopped")
-    }
-
-    /**
-     * 命中分发：进程内事件让活着的界面直接进聆听；Activity 不在栈上时再补一次启动。
-     *
-     * 后台拉起界面在 Android 10+ 会被系统拒绝，所以这里 `runCatching`——被拒时唤醒仍然
-     * 通过事件流生效（只要界面还活着），不能因为打不开就崩掉服务。
-     */
-    private fun onWakeWordHeard() {
-        Log.i(TAG, "Wake word matched")
-        WakeWordGate.emitWake()
-        val intent = Intent(this, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or
-                Intent.FLAG_ACTIVITY_CLEAR_TOP or
-                Intent.FLAG_ACTIVITY_SINGLE_TOP
-            putExtra(MainActivity.EXTRA_VOICE_WAKE, true)
-        }
-        runCatching { startActivity(intent) }
-            .onFailure { Log.w(TAG, "唤醒后未能拉起界面（系统可能拒绝后台启动）", it) }
-    }
 
     // ---- MOSS-Live 后台保活与 Skydive 玻璃悬浮层 ----
 
@@ -330,15 +216,13 @@ class AgentForegroundService : Service() {
             },
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        // 常驻麦克风 / 实时语音 / Skydive 必须在通知里说清楚正在干什么，不能只写"运行中"
+        // 实时语音 / Skydive 必须在通知里说清楚正在干什么，不能只写"运行中"
         val contentText = when {
             lastMossActive -> getString(R.string.notification_moss_live_active)
             lastSkydiveActive -> getString(
                 R.string.notification_skydive_active,
                 lastSkydiveGoal.ifBlank { "Car Skydive" },
             )
-            wakeEngine != null ->
-                getString(R.string.notification_wake_listening, WakeWordPhrases.displayOf(wakePhrases))
             else -> getString(R.string.service_running)
         }
 
@@ -354,7 +238,6 @@ class AgentForegroundService : Service() {
             .build()
     }
 
-    /** 唤醒监听的起停要立刻反映到通知文案上（同 ID 重建只更新可变字段）。 */
     private fun refreshNotification() {
         if (!foregroundActive) return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
@@ -388,5 +271,12 @@ class AgentForegroundService : Service() {
         private const val TAG = "VianAgent.Service"
         private const val NOTIFICATION_ID = 1001
         private const val REQUEST_OPEN_APP = 0
+
+        /** 确保前台服务处于运行态（MOSS-Live 语音与 Car Skydive 悬浮层入口）。 */
+        fun ensureRunning(context: Context) {
+            val intent = Intent(context, AgentForegroundService::class.java)
+            runCatching { ContextCompat.startForegroundService(context, intent) }
+                .onFailure { Log.w(TAG, "前台服务拉起失败", it) }
+        }
     }
 }

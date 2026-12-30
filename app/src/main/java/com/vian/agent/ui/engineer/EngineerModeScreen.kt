@@ -1,7 +1,6 @@
 package com.vian.agent.ui.engineer
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -18,22 +17,15 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import com.vian.agent.R
 import com.vian.agent.core.control.ControlBackendMode
 import com.vian.agent.core.control.ControlBackendStatus
+import com.vian.agent.core.moss.MossLiveConfig
 import com.vian.agent.core.moss.MossLiveUiState
-import com.vian.agent.core.moss.VoiceEngineMode
-import com.vian.agent.core.voice.WakeDebug
-import com.vian.agent.core.voice.WakeWordPhrases
 import com.vian.agent.system.DriveRestriction
 import com.vian.agent.system.DriveUxDiagnostics
 import com.vian.agent.system.SystemInfo
@@ -45,37 +37,31 @@ import com.vian.agent.ui.components.VianRowDivider
 import com.vian.agent.ui.components.VianSecondaryButton
 import com.vian.agent.ui.components.VianSectionHeader
 import com.vian.agent.ui.components.VianStatusBadge
-import com.vian.agent.ui.components.VianStatusDot
 import com.vian.agent.ui.components.VianStatusTone
 import com.vian.agent.ui.components.VianSubpageTopBar
-import com.vian.agent.ui.theme.VianDataText
 import com.vian.agent.ui.theme.VianSizing
 import com.vian.agent.ui.theme.VianSpacing
 import com.vian.agent.ui.theme.VianTheme
 
 /**
  * 现代工程师只读诊断页：
- * 车辆信号与系统驾驶限制单独展示，避免把允许触屏理解成车辆已驻车。
+ * 车辆信号、系统驾驶限制、Car Skydive 与 MOSS-Live 会话状态单独展示，
+ * 避免把允许触屏理解成车辆已驻车。
  */
 @Composable
 fun EngineerModeScreen(
     systemInfo: SystemInfo,
     vehicleStatus: VehicleStatus,
-    wakePhrases: List<String> = emptyList(),
     driveDiagnostics: DriveUxDiagnostics? = null,
     onBackClick: () -> Unit,
     controlStatus: ControlBackendStatus? = null,
     canDrawOverlay: Boolean = false,
     mossState: MossLiveUiState? = null,
-    mossEngineMode: VoiceEngineMode = VoiceEngineMode.CLASSIC,
+    mossConfig: MossLiveConfig? = null,
     onProbeControl: (() -> Unit)? = null,
     onBootstrapControl: (() -> Unit)? = null,
     adaptationCard: (@Composable () -> Unit)? = null,
 ) {
-    DisposableEffect(Unit) {
-        WakeDebug.open()
-        onDispose { WakeDebug.close() }
-    }
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -112,17 +98,16 @@ fun EngineerModeScreen(
                             if (driveDiagnostics != null) {
                                 DriveDiagnosticsCard(diagnostics = driveDiagnostics)
                             }
-                            if (controlStatus != null || mossState != null) {
+                            if (controlStatus != null || mossState != null || mossConfig != null) {
                                 LiveAndControlDiagnosticsCard(
                                     controlStatus = controlStatus,
                                     canDrawOverlay = canDrawOverlay,
                                     mossState = mossState,
-                                    mossEngineMode = mossEngineMode,
+                                    mossConfig = mossConfig,
                                     onProbeControl = onProbeControl,
                                     onBootstrapControl = onBootstrapControl,
                                 )
                             }
-                            WakeDebugCard(phrases = wakePhrases)
                         }
                         Column(
                             modifier = Modifier.weight(1f),
@@ -139,17 +124,16 @@ fun EngineerModeScreen(
                     if (driveDiagnostics != null) {
                         DriveDiagnosticsCard(diagnostics = driveDiagnostics)
                     }
-                    if (controlStatus != null || mossState != null) {
+                    if (controlStatus != null || mossState != null || mossConfig != null) {
                         LiveAndControlDiagnosticsCard(
                             controlStatus = controlStatus,
                             canDrawOverlay = canDrawOverlay,
                             mossState = mossState,
-                            mossEngineMode = mossEngineMode,
+                            mossConfig = mossConfig,
                             onProbeControl = onProbeControl,
                             onBootstrapControl = onBootstrapControl,
                         )
                     }
-                    WakeDebugCard(phrases = wakePhrases)
                     SystemAndDeviceCard(systemInfo = systemInfo)
                 }
             }
@@ -227,126 +211,6 @@ private fun DriveDiagnosticsCard(diagnostics: DriveUxDiagnostics) {
 }
 
 @Composable
-private fun WakeDebugCard(phrases: List<String>) {
-    val debug by WakeDebug.state.collectAsState()
-    VianCard(modifier = Modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(VianSpacing.md),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            VianSectionHeader(
-                title = stringResource(R.string.section_wake_debug),
-                modifier = Modifier.weight(1f),
-            )
-            VianSecondaryButton(
-                text = stringResource(R.string.wake_debug_reset),
-                onClick = { WakeDebug.resetCounters() },
-            )
-        }
-        Spacer(modifier = Modifier.height(VianSpacing.md))
-        VianDataRow(
-            label = stringResource(R.string.wake_debug_phrases),
-            value = if (phrases.isEmpty()) {
-                stringResource(R.string.wake_debug_phrases_none)
-            } else {
-                WakeWordPhrases.displayOf(phrases)
-            },
-        )
-        Spacer(modifier = Modifier.height(VianSpacing.md))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(VianSpacing.md),
-        ) {
-            WakeCounterPill(
-                label = stringResource(R.string.wake_debug_hits),
-                count = debug.hits,
-                tone = VianStatusTone.SUCCESS,
-                modifier = Modifier.weight(1f),
-            )
-            WakeCounterPill(
-                label = stringResource(R.string.wake_debug_misses),
-                count = debug.misses,
-                tone = VianStatusTone.NEUTRAL,
-                modifier = Modifier.weight(1f),
-            )
-        }
-        Spacer(modifier = Modifier.height(VianSpacing.md))
-        if (debug.observations.isEmpty()) {
-            Text(
-                text = stringResource(R.string.wake_debug_empty),
-                style = MaterialTheme.typography.bodySmall,
-                color = VianTheme.textTertiary,
-            )
-        } else {
-            val reversed = debug.observations.asReversed()
-            reversed.forEachIndexed { index, item ->
-                if (index > 0) VianRowDivider()
-                VianDataRow(
-                    label = "+%.1fs".format(item.sinceOpenMillis / 1000f),
-                    value = stringResource(
-                        if (item.matched) R.string.wake_debug_result_hit else R.string.wake_debug_result_miss,
-                        item.text.ifBlank { stringResource(R.string.wake_debug_result_empty) },
-                    ),
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun WakeCounterPill(
-    label: String,
-    count: Int,
-    tone: VianStatusTone,
-    modifier: Modifier = Modifier,
-) {
-    val colors = MaterialTheme.colorScheme
-    val background = when (tone) {
-        VianStatusTone.SUCCESS -> VianTheme.successSurface
-        else -> colors.surfaceContainer
-    }
-    val labelColor = when (tone) {
-        VianStatusTone.SUCCESS -> VianTheme.statusSuccess
-        else -> colors.onSurfaceVariant
-    }
-    val borderColor = when (tone) {
-        VianStatusTone.SUCCESS -> VianTheme.statusSuccess.copy(alpha = 0.22f)
-        else -> colors.outlineVariant
-    }
-    val shape = RoundedCornerShape(VianSizing.controlCorner)
-    Row(
-        modifier = modifier
-            .clip(shape)
-            .background(background)
-            .border(VianSizing.hairline, borderColor, shape)
-            .padding(horizontal = VianSpacing.md, vertical = VianSpacing.sm),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(VianSpacing.sm),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            VianStatusDot(tone = tone)
-            Text(
-                text = label,
-                style = MaterialTheme.typography.bodySmall,
-                color = labelColor,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        Text(
-            text = count.toString(),
-            style = VianDataText.standard.copy(fontWeight = FontWeight.SemiBold),
-            color = if (tone == VianStatusTone.SUCCESS) VianTheme.statusSuccess else colors.onSurface,
-            maxLines = 1,
-        )
-    }
-}
-
-@Composable
 private fun SystemAndDeviceCard(systemInfo: SystemInfo) {
     VianCard(modifier = Modifier.fillMaxWidth()) {
         VianSectionHeader(title = stringResource(R.string.section_system))
@@ -379,7 +243,7 @@ private fun LiveAndControlDiagnosticsCard(
     controlStatus: ControlBackendStatus?,
     canDrawOverlay: Boolean,
     mossState: MossLiveUiState?,
-    mossEngineMode: VoiceEngineMode,
+    mossConfig: MossLiveConfig?,
     onProbeControl: (() -> Unit)?,
     onBootstrapControl: (() -> Unit)?,
 ) {
@@ -437,20 +301,29 @@ private fun LiveAndControlDiagnosticsCard(
             )
             VianRowDivider()
         }
-        VianDataRow(
-            stringResource(R.string.engineer_moss_mode),
-            stringResource(
-                if (mossEngineMode == VoiceEngineMode.MOSS_LIVE) R.string.moss_live_mode_label
-                else R.string.moss_classic_mode_label,
-            ),
-        )
+        if (mossConfig != null) {
+            VianDataRow(
+                stringResource(R.string.engineer_moss_config),
+                if (mossConfig.isConfigured) {
+                    "${mossConfig.maskedSummary()} · ${mossConfig.audioRouting.name}"
+                } else {
+                    stringResource(R.string.engineer_moss_unconfigured)
+                },
+            )
+        }
         if (mossState != null) {
-            VianRowDivider()
+            if (mossConfig != null) VianRowDivider()
             val sessionDesc = buildString {
                 append(mossState.phase.name)
                 if (!mossState.actualModelId.isNullOrBlank()) {
                     append(" · ")
                     append(mossState.actualModelId)
+                }
+                if (mossState.isMuted) append(" · muted")
+                if (mossState.isSuspendedByFocus) append(" · focus-paused")
+                if (!mossState.activeToolName.isNullOrBlank()) {
+                    append(" · tool=")
+                    append(mossState.activeToolName)
                 }
                 if (!mossState.errorMessage.isNullOrBlank()) {
                     append(" · ")

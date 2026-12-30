@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="chat_compose_hint">Ask a question</string>
+    <string name="chat_compose_hint">Ask a question or issue a command…</string>
     <string name="chat_set_up_model">Set up a model to send messages</string>
     <string name="chat_tool_done">Done</string>
     <string name="chat_tool_rejected">Declined</string>
@@ -11,4 +11,46 @@
     <string name="chat_tool_result_label">Result</string>
     <string name="chat_new_session">New chat</string>
     <string name="drive_voice_tap_mic">Tap the microphone to speak</string>
+
+    <!-- Co-Pilot Split-Stage Console -->
+    <string name="chat_companion_voice_eyebrow">MOSS-LIVE VOICE</string>
+    <string name="chat_companion_voice_title">Live Voice Co-Pilot</string>
+    <string name="chat_companion_orb_desc">MOSS acoustic core</string>
+    <string name="chat_companion_orb_hint_idle">Tap the core to start full-duplex voice</string>
+    <string name="chat_companion_orb_hint_active">Live channel active · tap to interrupt or stop</string>
+    <string name="chat_companion_orb_hint_unconfigured">Tap to configure MOSS-Live voice</string>
+    <string name="chat_caption_label">LIVE CAPTION</string>
+    <string name="chat_caption_user">You: %1$s</string>
+    <string name="chat_caption_assistant">Vian: %1$s</string>
+    <string name="chat_caption_idle_hint">Supports voice barge-in, vehicle queries, and Car Skydive control</string>
+    <string name="chat_caption_unconfigured_hint">Add your MOSS-Live API key in Settings to enable real-time voice</string>
+    <string name="chat_voice_phase_idle">Standby</string>
+    <string name="chat_voice_phase_unconfigured">Not set</string>
+    <string name="chat_voice_phase_connecting">Connecting</string>
+    <string name="chat_voice_phase_reconnecting">Reconnecting</string>
+    <string name="chat_voice_phase_listening">Listening</string>
+    <string name="chat_voice_phase_speaking">Speaking</string>
+    <string name="chat_voice_phase_muted">Muted</string>
+    <string name="chat_voice_phase_paused">Paused</string>
+    <string name="chat_voice_phase_error">Error</string>
+    <string name="chat_voice_mute">Mute</string>
+    <string name="chat_voice_unmute">Unmute</string>
+    <string name="chat_voice_disconnect">End</string>
+    <string name="chat_configure_moss">Configure MOSS</string>
+    <string name="chat_engine_eyebrow">CO-PILOT ENGINE</string>
+    <string name="chat_engine_telemetry">%1$d msgs · %2$d tools</string>
+    <string name="chat_engine_capabilities">%1$d skills · %2$d tools</string>
+    <string name="chat_console_eyebrow">CO-PILOT CONSOLE</string>
+    <string name="chat_console_ready_tag">MOSS-LIVE + TEXT</string>
+    <string name="chat_welcome_eyebrow">VIAN CO-PILOT</string>
+    <string name="chat_welcome_subtitle">Text dialogue, MOSS-Live full-duplex voice, and in-vehicle tool execution</string>
+    <string name="chat_quick_label_1">VEHICLE TELEMETRY</string>
+    <string name="chat_quick_prompt_1">Check current vehicle status, battery, and remaining range</string>
+    <string name="chat_quick_label_2">SYSTEM DIAGNOSTICS</string>
+    <string name="chat_quick_prompt_2">Check head-unit network connectivity and system status</string>
+    <string name="chat_quick_label_3">ENERGY &amp; ROUTE</string>
+    <string name="chat_quick_prompt_3">Search nearby fast chargers or refueling stops along the route</string>
+    <string name="chat_quick_label_4">TRIP CO-PILOT</string>
+    <string name="chat_quick_prompt_4">Organize my trip checklist and plan the next steps</string>
+    <string name="chat_assistant_badge">VIAN</string>
 </resources>

@@ -1,15 +1,5 @@
 package com.vian.agent.core.moss
 
-/**
- * 语音交互引擎模式：
- * - [CLASSIC]：既有系统 ASR + AgentEngine + 系统 TTS 链路（默认，离线/无 Key 可用）。
- * - [MOSS_LIVE]：MOSS-Live 1.1 全双工实时语音链路（显式选择并填写 API Key 后启用）。
- */
-enum class VoiceEngineMode {
-    CLASSIC,
-    MOSS_LIVE,
-}
-
 /** MOSS-Live `session.scenario.preset` 枚举。 */
 enum class MossScenarioPreset(val wireValue: String) {
     EAGER("eager"),

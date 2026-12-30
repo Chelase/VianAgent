@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="chat_compose_hint">说点什么，或输入问题</string>
+    <string name="chat_compose_hint">说点什么，或输入指令…</string>
     <string name="chat_set_up_model">前往设置，配置模型后即可发送</string>
     <string name="chat_tool_done">已完成</string>
     <string name="chat_tool_rejected">已拒绝</string>
@@ -11,4 +11,46 @@
     <string name="chat_tool_result_label">结果</string>
     <string name="chat_new_session">新会话</string>
     <string name="drive_voice_tap_mic">轻触麦克风开始说话</string>
+
+    <!-- Co-Pilot Split-Stage Console -->
+    <string name="chat_companion_voice_eyebrow">MOSS-LIVE VOICE</string>
+    <string name="chat_companion_voice_title">实时语音副驾</string>
+    <string name="chat_companion_orb_desc">MOSS 声学核心</string>
+    <string name="chat_companion_orb_hint_idle">轻触声学核心，开启全双工语音</string>
+    <string name="chat_companion_orb_hint_active">通道已连接 · 轻触打断或结束</string>
+    <string name="chat_companion_orb_hint_unconfigured">轻触配置 MOSS-Live 语音服务</string>
+    <string name="chat_caption_label">LIVE CAPTION</string>
+    <string name="chat_caption_user">我：%1$s</string>
+    <string name="chat_caption_assistant">维安：%1$s</string>
+    <string name="chat_caption_idle_hint">支持随时语音打断、车况查询与 Car Skydive 后台控车</string>
+    <string name="chat_caption_unconfigured_hint">配置 MOSS-Live API Key 后即可开启全双工实时语音</string>
+    <string name="chat_voice_phase_idle">待机</string>
+    <string name="chat_voice_phase_unconfigured">未配置</string>
+    <string name="chat_voice_phase_connecting">连接中</string>
+    <string name="chat_voice_phase_reconnecting">重连中</string>
+    <string name="chat_voice_phase_listening">聆听中</string>
+    <string name="chat_voice_phase_speaking">播报中</string>
+    <string name="chat_voice_phase_muted">已静音</string>
+    <string name="chat_voice_phase_paused">已暂停</string>
+    <string name="chat_voice_phase_error">连接异常</string>
+    <string name="chat_voice_mute">静音</string>
+    <string name="chat_voice_unmute">开麦</string>
+    <string name="chat_voice_disconnect">挂断</string>
+    <string name="chat_configure_moss">配置 MOSS 语音</string>
+    <string name="chat_engine_eyebrow">CO-PILOT ENGINE</string>
+    <string name="chat_engine_telemetry">消息 %1$d · 工具 %2$d</string>
+    <string name="chat_engine_capabilities">%1$d 项技能 · %2$d 项工具</string>
+    <string name="chat_console_eyebrow">CO-PILOT CONSOLE</string>
+    <string name="chat_console_ready_tag">MOSS-LIVE + TEXT</string>
+    <string name="chat_welcome_eyebrow">VIAN CO-PILOT</string>
+    <string name="chat_welcome_subtitle">支持文字对话、MOSS-Live 全双工实时语音与车机工具协同</string>
+    <string name="chat_quick_label_1">VEHICLE TELEMETRY</string>
+    <string name="chat_quick_prompt_1">查看当前车况、电量与剩余续航</string>
+    <string name="chat_quick_label_2">SYSTEM DIAGNOSTICS</string>
+    <string name="chat_quick_prompt_2">检查车机网络连接与当前系统运行状态</string>
+    <string name="chat_quick_label_3">ENERGY &amp; ROUTE</string>
+    <string name="chat_quick_prompt_3">帮我搜索附近的快充站或沿途补能攻略</string>
+    <string name="chat_quick_label_4">TRIP CO-PILOT</string>
+    <string name="chat_quick_prompt_4">帮我整理本次出行待办并规划下一步操作</string>
+    <string name="chat_assistant_badge">VIAN</string>
 </resources>

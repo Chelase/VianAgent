@@ -1,6 +1,10 @@
 package com.vian.agent.runtime.live
 
 import android.content.Context
+import com.vian.agent.core.carplay.CarPlayLaunchFailure
+import com.vian.agent.core.carplay.CarPlayLaunchOutcome
+import com.vian.agent.core.carplay.CarPlaySelector
+import com.vian.agent.core.carplay.CarPlayUiSnapshot
 import com.vian.agent.core.control.BootstrapResult
 import com.vian.agent.core.control.ControlBackendMode
 import com.vian.agent.core.control.ControlBackendStatus
@@ -18,9 +22,13 @@ import com.vian.agent.core.tools.skydive.CarAppLaunchTool
 import com.vian.agent.core.tools.skydive.CarMediaControlTool
 import com.vian.agent.core.tools.skydive.CarSkydiveDoTool
 import com.vian.agent.core.tools.skydive.CarSkydiveInspectTool
+import com.vian.agent.data.store.CarPlaySettingsSnapshot
+import com.vian.agent.data.store.CarPlaySettingsStore
 import com.vian.agent.data.store.MossSettingsStore
 import com.vian.agent.runtime.control.CarControlSkydiveAdapter
 import com.vian.agent.runtime.moss.VianMossToolBridge
+import com.vian.agent.system.carplay.CarPlayEnvironmentReader
+import com.vian.agent.system.carplay.DiPlayEmbedMapClient
 import com.vian.agent.system.control.CompositeCarControlBackend
 import com.vian.agent.system.moss.MossAudioCoordinator
 import com.vian.agent.system.moss.MossVoiceCatalogClient
@@ -34,7 +42,9 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 
 /**
@@ -115,6 +125,18 @@ class VianLiveHub private constructor(context: Context) {
 
     val mossSettingsStore: MossSettingsStore = MossSettingsStore(appContext)
 
+    val carPlaySettingsStore: CarPlaySettingsStore = CarPlaySettingsStore(appContext)
+
+    val carPlayReader: CarPlayEnvironmentReader = CarPlayEnvironmentReader(appContext)
+
+    val diPlayEmbedMapClient: DiPlayEmbedMapClient = DiPlayEmbedMapClient(appContext)
+
+    @Volatile
+    private var lastLaunchedCarPlayPackage: String? = null
+
+    private val _carPlaySnapshot = MutableStateFlow(CarPlayUiSnapshot())
+    val carPlaySnapshot: StateFlow<CarPlayUiSnapshot> = _carPlaySnapshot.asStateFlow()
+
     val mossVoiceCatalog: MossVoiceCatalogClient = MossVoiceCatalogClient(httpClient)
 
     val toolBridge: VianMossToolBridge = VianMossToolBridge(
@@ -143,6 +165,7 @@ class VianLiveHub private constructor(context: Context) {
     init {
         sessionRef = mossSession
         observeSkydiveMilestonesForMoss()
+        observeCarPlayState()
     }
 
     /**
@@ -199,6 +222,66 @@ class VianLiveHub private constructor(context: Context) {
         val result = carControlBackend.bootstrap()
         refreshControlStatus()
         return result
+    }
+
+    /** 重新探测硬件能力、已知与自定义 CarPlay 接收端状态，并同步 DiPlay 被动状态监听。 */
+    suspend fun refreshCarPlaySnapshot(): CarPlayUiSnapshot {
+        val settings = carPlaySettingsStore.current()
+        return refreshCarPlaySnapshotInternal(settings)
+    }
+
+    /** 安全拉起当前选定的外部 CarPlay 接收端；不侧载、不使用私有 API、诚实区分已打开与投屏态。 */
+    fun launchCarPlay(driveRestricted: Boolean = false): CarPlayLaunchOutcome {
+        val current = _carPlaySnapshot.value.takeIf { it.receivers.isNotEmpty() }
+            ?: probeCarPlaySnapshotSync(carPlaySettingsStore.settings.value).also { _carPlaySnapshot.value = it }
+
+        val active = current.activeReceiver ?: return CarPlayLaunchOutcome.Failed(
+            reason = CarPlayLaunchFailure.NO_RECEIVER_SELECTED,
+            detail = "未检测到可用的 CarPlay 接收端，请先安装 DiPlay 或在设置中填写接收端包名",
+        )
+
+        val outcome = carPlayReader.launchReceiver(active, driveRestricted = driveRestricted)
+        when (outcome) {
+            is CarPlayLaunchOutcome.Launched -> {
+                lastLaunchedCarPlayPackage = outcome.packageName
+                _carPlaySnapshot.update { snap ->
+                    val nextState = CarPlaySelector.deriveConnectionState(
+                        activeReceiver = snap.activeReceiver,
+                        lastLaunchedPackage = outcome.packageName,
+                        streamActiveObserved = snap.streamActiveObserved,
+                    )
+                    snap.copy(connectionState = nextState)
+                }
+            }
+
+            is CarPlayLaunchOutcome.Failed -> {
+                if (outcome.reason == CarPlayLaunchFailure.NOT_INSTALLED ||
+                    outcome.reason == CarPlayLaunchFailure.DISABLED ||
+                    outcome.reason == CarPlayLaunchFailure.NO_LAUNCH_INTENT
+                ) {
+                    scope.launch { refreshCarPlaySnapshot() }
+                }
+            }
+        }
+        return outcome
+    }
+
+    /** 持久化并切换首选 CarPlay 接收端（传 null/空白恢复自动优先选择）。 */
+    suspend fun selectCarPlayReceiver(pkg: String?): CarPlayUiSnapshot {
+        carPlaySettingsStore.setPreferredPackage(pkg)
+        return refreshCarPlaySnapshot()
+    }
+
+    /** 持久化自定义/OEM CarPlay 接收端包名并立即刷新探测结果。 */
+    suspend fun saveCustomCarPlayPackage(pkg: String): CarPlayUiSnapshot {
+        carPlaySettingsStore.setCustomPackage(pkg)
+        return refreshCarPlaySnapshot()
+    }
+
+    /** 开关 Android 11+ DiPlay `EMBED_MAP` 被动状态观测并立即刷新。 */
+    suspend fun setObserveDiPlayStatus(enabled: Boolean): CarPlayUiSnapshot {
+        carPlaySettingsStore.setObserveDiPlayStatus(enabled)
+        return refreshCarPlaySnapshot()
     }
 
     /** 按最新持久化配置（或指定覆盖配置）启动 MOSS-Live 实时语音会话。 */
@@ -267,6 +350,86 @@ class VianLiveHub private constructor(context: Context) {
         }
     }
 
+    private fun observeCarPlayState() {
+        scope.launch {
+            carPlaySettingsStore.settings.collect { settings ->
+                refreshCarPlaySnapshotInternal(settings)
+            }
+        }
+        scope.launch {
+            diPlayEmbedMapClient.streamActive.collect { streamActive ->
+                _carPlaySnapshot.update { snap ->
+                    val effectiveStreamActive = streamActive &&
+                        snap.observeDiPlayStatus &&
+                        snap.embedMapServiceAvailable
+                    val nextState = CarPlaySelector.deriveConnectionState(
+                        activeReceiver = snap.activeReceiver,
+                        lastLaunchedPackage = lastLaunchedCarPlayPackage,
+                        streamActiveObserved = effectiveStreamActive,
+                    )
+                    snap.copy(
+                        streamActiveObserved = effectiveStreamActive,
+                        connectionState = nextState,
+                    )
+                }
+            }
+        }
+    }
+
+    private suspend fun refreshCarPlaySnapshotInternal(
+        settings: CarPlaySettingsSnapshot,
+    ): CarPlayUiSnapshot = withContext(Dispatchers.IO) {
+        val snapshot = probeCarPlaySnapshotSync(settings)
+        _carPlaySnapshot.value = snapshot
+        snapshot
+    }
+
+    private fun probeCarPlaySnapshotSync(
+        settings: CarPlaySettingsSnapshot,
+    ): CarPlayUiSnapshot {
+        val capabilities = carPlayReader.probeCapabilities()
+        val receivers = carPlayReader.probeAllReceivers(settings.customPackage)
+        val activeReceiver = CarPlaySelector.resolveActiveReceiver(
+            receivers = receivers,
+            preferredPackage = settings.preferredPackage,
+        )
+
+        val embedMapPackage = activeReceiver
+            ?.takeIf { it.isReady && it.spec.supportsEmbedMap }
+            ?.spec
+            ?.packageName
+            ?.takeIf { diPlayEmbedMapClient.isEmbedMapServiceAvailable(it) }
+        val embedMapAvailable = embedMapPackage != null
+
+        if (settings.observeDiPlayStatus && embedMapPackage != null) {
+            diPlayEmbedMapClient.startObserving(embedMapPackage)
+        } else {
+            diPlayEmbedMapClient.stopObserving()
+        }
+
+        val streamActive = settings.observeDiPlayStatus &&
+            embedMapAvailable &&
+            diPlayEmbedMapClient.streamActive.value
+
+        val connectionState = CarPlaySelector.deriveConnectionState(
+            activeReceiver = activeReceiver,
+            lastLaunchedPackage = lastLaunchedCarPlayPackage,
+            streamActiveObserved = streamActive,
+        )
+
+        return CarPlayUiSnapshot(
+            capabilities = capabilities,
+            receivers = receivers,
+            preferredPackage = settings.preferredPackage,
+            activeReceiver = activeReceiver,
+            connectionState = connectionState,
+            streamActiveObserved = streamActive,
+            customPackage = settings.customPackage,
+            observeDiPlayStatus = settings.observeDiPlayStatus,
+            embedMapServiceAvailable = embedMapAvailable,
+        )
+    }
+
     private fun forwardMilestoneToMoss(milestone: SkydiveMilestone) {
         if (mossSession.state.value.phase != MossSessionPhase.READY) return
         val spokenSummary = when (milestone.type) {
@@ -300,11 +463,17 @@ class VianLiveHub private constructor(context: Context) {
     private fun applyCarDefaults(config: MossLiveConfig): MossLiveConfig {
         val personaName = config.personaName.trim().ifEmpty { DEFAULT_CAR_PERSONA_NAME }
         val personaPrompt = config.personaPrompt.trim().ifEmpty { DEFAULT_CAR_PERSONA_PROMPT }
-        val instructions = when {
+        val baseInstructions = when {
             config.instructions.isBlank() || config.instructions == MossLiveConfig.DEFAULT_INSTRUCTIONS ->
                 DEFAULT_CAR_INSTRUCTIONS
 
             else -> config.instructions
+        }
+        val preferredCarPlayPkg = carPlaySettingsStore.settings.value.preferredPackage
+        val instructions = if (baseInstructions == DEFAULT_CAR_INSTRUCTIONS && !preferredCarPlayPkg.isNullOrBlank()) {
+            "$baseInstructions 当前车主偏好的 CarPlay 接收端包名为 $preferredCarPlayPkg，打开 CarPlay 时优先传入该包名。"
+        } else {
+            baseInstructions
         }
         return config.copy(
             personaName = personaName,
@@ -334,6 +503,7 @@ class VianLiveHub private constructor(context: Context) {
                 "若任务执行中车主补充新要求，立即调用 car_skydive_steer 纠偏；" +
                 "车主说“停”“算了”“别点了”时立刻调用 car_skydive_stop 立即中止。" +
                 "车主询问屏幕上显示内容时调用 car_skydive_inspect(attach_screenshot=true)。" +
+                "车主说打开 CarPlay 或 DiPlay 时调用 car_launch_app(app=\"carplay\")（如车主指定接收端则传对应名称或包名），说返回维安时调用 vian_ui_command(command=\"go_home\")。" +
                 "安全红线：凡是涉及付款、发消息、拨打电话、删除数据或修改车辆关键设置，必须提醒车主在车机屏幕上手动点击确认；" +
                 "严禁假装语音口头说“好的”就能替车主确认，驾驶中敏感操作一律提醒停车后再试。"
 

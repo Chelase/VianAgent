@@ -47,11 +47,10 @@ interface MossPcmPlayer {
 }
 
 /**
- * 会话级音频焦点与离线唤醒让路协调器（纯 Kotlin 接口）。
+ * 会话级音频焦点协调器（纯 Kotlin 接口）。
  *
- * Android 实现封装 `AndroidVoiceFocus` 与 `WakeWordGate.paused`：
- * - [acquire] 期间常驻唤醒（Vosk）必须让路，防止同进程两路 `AudioRecord` 抢麦；
- * - 焦点丢失时会话挂起但不交还焦点，等待系统回 `GAIN` 自动恢复。
+ * Android 实现负责向车机 `AudioManager` 申请 `USAGE_ASSISTANT` + `AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK`
+ * 音频焦点：焦点丢失时会话挂起但不交还焦点，等待系统回 `GAIN` 自动恢复。
  */
 interface MossFocusController {
     fun acquire(

@@ -11,10 +11,10 @@ import kotlinx.coroutines.flow.first
 private val Context.themeStore: DataStore<Preferences> by preferencesDataStore(name = "theme_prefs")
 
 /**
- * 日间/夜间主题偏好的持久化（design.md §6.2 / §9）。
+ * 蓝白日间 / 深蓝夜航主题偏好的持久化。
  *
  * 主题只有一份真相：存应用私有 DataStore，禁止另建缓存。
- * 默认日间（浅色）；写入后由调用方触发 Activity 重建完成全局换装。
+ * 默认蓝白日间（Mira Azure-White）；写入后由调用方触发 Activity 重建完成全局换装。
  */
 class ThemeStore(
     private val context: Context,
@@ -32,10 +32,10 @@ class ThemeStore(
     private fun runBlockingRead(): Boolean =
         kotlinx.coroutines.runBlocking { isDark() }
 
-    private companion object {
-        val KEY_DARK_THEME = booleanPreferencesKey("dark_theme")
+    companion object {
+        private val KEY_DARK_THEME = booleanPreferencesKey("dark_theme")
 
-        /** 默认日间（瓷釉白）——v11 设计的主脸。 */
+        /** 默认蓝白日间（Mira Azure-White）——Vian 原生蓝白工作台主视觉。 */
         const val DEFAULT_DARK = false
     }
 }

@@ -4,4 +4,44 @@
     <string name="home_mic_permission">Tap the microphone to allow voice input</string>
     <string name="home_charging">%1$d%% · Charging</string>
     <string name="home_power_denied">Battery access denied</string>
+
+    <string name="home_copilot_eyebrow">VIAN CO-PILOT</string>
+    <string name="home_driving_eyebrow">DRIVING FOCUS</string>
+    <string name="home_energy_eyebrow">ENERGY &amp; RANGE</string>
+    <string name="home_energy_title">Energy &amp; Range</string>
+    <string name="home_system_eyebrow">SYSTEM &amp; LINK</string>
+    <string name="home_orb_tap_hint">Tap the acoustic core to start MOSS-Live voice</string>
+    <string name="home_orb_active_hint">Full-duplex voice active — speak anytime to interrupt</string>
+    <string name="home_moss_badge_idle">Standby</string>
+    <string name="home_moss_badge_ready">Ready</string>
+    <string name="home_moss_badge_connecting">Connecting</string>
+    <string name="home_moss_badge_live">Live</string>
+    <string name="home_moss_badge_speaking">Speaking</string>
+    <string name="home_moss_badge_muted">Muted</string>
+    <string name="home_moss_badge_error">Error</string>
+    <string name="home_moss_badge_unconfigured">Not set</string>
+    <string name="home_moss_configure">Configure MOSS</string>
+    <string name="home_moss_settings">MOSS Settings</string>
+    <string name="home_moss_mute">Mute</string>
+    <string name="home_moss_unmute">Unmute</string>
+    <string name="home_moss_hangup">End voice</string>
+    <string name="home_odometer_caption">Total distance</string>
+    <string name="home_speed_caption">Live speed</string>
+    <string name="home_moss_setup_headline">MOSS-Live setup needed</string>
+    <string name="home_transcript_user_prefix">Me: </string>
+    <string name="home_transcript_assistant_prefix">Vian: </string>
+    <string name="home_drive_orb_hint">Tap the acoustic core to talk while driving</string>
+
+    <string name="home_carplay_label">CarPlay</string>
+    <string name="home_carplay_status_stream_active">Stream active</string>
+    <string name="home_carplay_status_launched">Opened</string>
+    <string name="home_carplay_status_ready">%1$s · Ready</string>
+    <string name="home_carplay_status_not_installed">Not installed</string>
+    <string name="home_carplay_toast_no_receiver">No CarPlay receiver found. Install DiPlay or choose one in Settings.</string>
+    <string name="home_carplay_toast_not_installed">Selected CarPlay receiver is not installed.</string>
+    <string name="home_carplay_toast_disabled">CarPlay receiver is disabled in system settings.</string>
+    <string name="home_carplay_toast_no_launch_intent">This CarPlay receiver has no launchable entry.</string>
+    <string name="home_carplay_toast_drive_restricted">CarPlay cannot be opened or configured while driving.</string>
+    <string name="home_carplay_toast_system_error">Failed to open CarPlay receiver: %1$s</string>
+    <string name="home_carplay_toast_system_error_generic">Failed to open CarPlay receiver. Check system permissions and retry.</string>
 </resources>

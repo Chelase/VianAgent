@@ -43,7 +43,7 @@
 
 - [roadmap.md](./roadmap.md) — 三阶段开发路线图（Phase 0-3）与批次状态
 - [moss-live-car-skydive-plan.md](./moss-live-car-skydive-plan.md) — MOSS-Live 全双工语音与车机 Skydive 实施计划（本机自举 ADB + 无障碍双引擎 + 实时语音集成）
-- [CarPlay 手机互联计划](./carplay-integration-plan.md) — 仅规划，未启动、未排期。先验证接收端兼容性，再评估 Vian 的手动启动、语音切换和上车自启。
+- [CarPlay 手机互联计划](./carplay-integration-plan.md) — 阶段 1 离线完成，待真车验证（方案 A · 参考 DiPlay）。已落地能力探测、接收端发现/一键与 MOSS-Live 语音拉起及单测；阶段 2 待五菱 510C00 真车 iPhone 实测。
 
 > 已完成的批次 / 专项计划已删除：稳定事实已沉淀到 `../mechanisms/`，需要复盘看 git 历史。
 > UI 视觉不单独排计划：约束见 `../mechanisms/ui/ui-design-system.md`，token 见 `ui/theme/`。
