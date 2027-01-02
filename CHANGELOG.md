@@ -1,5 +1,23 @@
 # 更新日志
 
+## 1.9.1 - 2027-01-02
+
+### 覆盖升级与数据持久化加固
+
+- **浏览器登录态与标签页保留**：非无痕浏览默认启用 Cookie 及第三方 Cookie，在页面加载完成、切标签、退后台、`onPause`/`onStop` 与拉起更新安装器前自动调用 `CookieManager.flush()`；新增 `tabs.json` 持久化并在冷启动恢复上次打开的非无痕标签页；`BrowserDataStore` 原子写入补齐 `fd.sync()`；「清除浏览数据」改为二次确认防误点清空登录态。
+- **模型、密钥、MOSS、MCP 与车控配置可靠落盘**：
+  - 设置页所有配置保存改用应用级 `appScope` 协程，避免保存后立即离开设置页取消写入。
+  - 修复 MOSS-Live 与模型表单异步加载前的空 `apiKey` 覆盖竞态，以及「启动测试」保存与建连竞态。
+  - 修改 MCP 服务地址时保留原有 `token` 与权限；自定义 ADB `host/port` 持久化至 `car_control_prefs`。
+  - 全部 8 个 DataStore 统一加入 `ReplaceFileCorruptionHandler` 与 `IOException` 兜底，提升车机异常断电恢复能力。
+- **口令加密本地配置备份与一键恢复**：在「设置 → 通用 → 数据持久与加密备份」支持通过 SAF 导出/恢复 **PBKDF2 + AES-256-GCM** 加密 `.vianbackup` 文件（覆盖模型、多套档案、API Key、MOSS-Live、MCP、CarPlay、ADB 地址、主题与浏览器书签/快捷方式）；显式配置 Android 备份规则，排除未加密云端备份明文密钥。
+- **防降级版本号保底**：新增 `version.properties`（`10901` / `1.9.1`），本地 `assembleRelease` 未传 `-PVERSION_*` 时不再默认退回 `versionCode=1`。
+
+### 验证范围
+
+- 已通过离车全量自动化测试（582 项 JVM 单测全绿，含 `BrowserDataStoreTest` 12/12 与 `ConfigBackupCodecTest` 7/7）、`compileDebugAndroidTestKotlin`、`lintVitalRelease` 及签名 Release 构建。
+- 实车覆盖升级与浏览器跨更新登录态保留待车机重新联网后实测复核。
+
 ## 1.9.0 - 2026-12-30
 
 ### 仅保留 MOSS-Live 实时语音控制
