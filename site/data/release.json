@@ -1,9 +1,9 @@
 {
-  "version": "1.9.0",
-  "tag": "v1.9.0",
-  "publishedAt": "2026-12-30T13:15:40Z",
-  "apkUrl": "https://github.com/Chelase/VianAgent/releases/download/v1.9.0/VianAgent-1.9.0.apk",
-  "releaseUrl": "https://github.com/Chelase/VianAgent/releases/tag/v1.9.0",
-  "size": 27109913,
-  "sha256": "3b374a3ac752427843ba1ff3e7523620010389a4d717ab2129fe868ea296284d"
+  "version": "1.9.1",
+  "tag": "v1.9.1",
+  "publishedAt": "2027-01-02T06:19:25Z",
+  "apkUrl": "https://github.com/Chelase/VianAgent/releases/download/v1.9.1/VianAgent-1.9.1.apk",
+  "releaseUrl": "https://github.com/Chelase/VianAgent/releases/tag/v1.9.1",
+  "size": 27321377,
+  "sha256": "eaf36f95b415038673ae6eb29e1d857660a5852d8c04b421af30664be48e7a3f"
 }
