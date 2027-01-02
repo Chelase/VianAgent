@@ -23,9 +23,17 @@ val releaseSigningReady = releaseKeystoreFile?.isFile == true &&
     signingSecret("storePassword") != null &&
     signingSecret("keyAlias") != null
 
-// 版本号由发布流程注入（-PVERSION_CODE / -PVERSION_NAME），本地不传就是 1 / 1.0
-val releaseVersionCode = providers.gradleProperty("VERSION_CODE").orNull?.toIntOrNull() ?: 1
-val releaseVersionName = providers.gradleProperty("VERSION_NAME").orNull ?: "1.0"
+val versionProps = Properties().apply {
+    val file = rootProject.file("version.properties")
+    if (file.isFile) file.inputStream().use { load(it) }
+}
+val defaultVersionCode = versionProps.getProperty("VERSION_CODE")?.toIntOrNull() ?: 10901
+val defaultVersionName = versionProps.getProperty("VERSION_NAME")?.takeIf { it.isNotBlank() } ?: "1.9.1"
+
+// 版本号优先由发布流程注入（-PVERSION_CODE / -PVERSION_NAME），本地不传时取 version.properties 保底，
+// 避免本地签名包回退到 versionCode=1 导致覆盖安装触发 INSTALL_FAILED_VERSION_DOWNGRADE 被迫卸载清数据。
+val releaseVersionCode = providers.gradleProperty("VERSION_CODE").orNull?.toIntOrNull() ?: defaultVersionCode
+val releaseVersionName = providers.gradleProperty("VERSION_NAME").orNull ?: defaultVersionName
 
 android {
     namespace = "com.vian.agent"

@@ -325,7 +325,13 @@ class AgentRuntime(
     suspend fun llmConfig(): LlmConfig? = llmConfigStore.current().also { cachedLlmConfig = it }
 
     suspend fun saveLlmConfig(baseUrl: String, model: String, apiKey: String) {
-        val saved = LlmConfig(baseUrl = baseUrl.trim(), model = model.trim(), apiKey = apiKey.trim())
+        val existingHeaders = llmConfigStore.current()?.extraHeaders.orEmpty()
+        val saved = LlmConfig(
+            baseUrl = baseUrl.trim(),
+            model = model.trim(),
+            apiKey = apiKey.trim(),
+            extraHeaders = existingHeaders,
+        )
         llmConfigStore.save(saved)
         cachedLlmConfig = saved
         // 界面手改后「当前配置来自哪个档案」的提示失效；档案列表保留
@@ -388,8 +394,13 @@ class AgentRuntime(
     }
 
     suspend fun saveMcpServer(id: String, url: String) {
+        val trimmedId = id.trim()
+        val trimmedUrl = url.trim()
         val current = mcpServerStore.servers()
-        val replaced = current.filterNot { it.id == id } + McpServerConfig(id = id, url = url.trim())
+        val existing = current.firstOrNull { it.id == trimmedId }
+        val updated = existing?.copy(url = trimmedUrl)
+            ?: McpServerConfig(id = trimmedId, url = trimmedUrl)
+        val replaced = current.filterNot { it.id == trimmedId } + updated
         mcpServerStore.save(replaced)
     }
 

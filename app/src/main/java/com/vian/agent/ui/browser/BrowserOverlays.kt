@@ -56,8 +56,11 @@ import com.vian.agent.R
 import com.vian.agent.core.web.AgentControlState
 import com.vian.agent.core.web.SearchEngine
 import com.vian.agent.data.store.BrowserPreferences
+import com.vian.agent.ui.components.CockpitActionButton
+import com.vian.agent.ui.components.CockpitButtonStyle
 import com.vian.agent.ui.components.VianCard
 import com.vian.agent.ui.components.VianPrimaryButton
+import com.vian.agent.ui.components.VianRowDivider
 import com.vian.agent.ui.components.VianSecondaryButton
 import com.vian.agent.ui.theme.VianDataText
 import com.vian.agent.ui.theme.VianSizing
@@ -399,6 +402,7 @@ internal fun BrowserOverflowMenu(
     onClearData: () -> Unit,
 ) {
     val activeEngine = SearchEngine.fromId(preferences.searchEngineId)
+    var clearConfirmVisible by remember { mutableStateOf(false) }
 
     DropdownMenu(
         expanded = expanded,
@@ -560,18 +564,99 @@ internal fun BrowserOverflowMenu(
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
-            // 清除浏览数据
+            // 清除浏览数据（必须先经二次确认弹窗，防止误点清空全部登录态）
             MenuActionRow(
                 icon = { BrowserIcons.Trash(tint = VianTheme.statusError, size = 18.dp) },
                 label = stringResource(R.string.browser_menu_clear_data),
                 tint = VianTheme.statusError,
                 onClick = {
                     onDismiss()
-                    onClearData()
+                    clearConfirmVisible = true
                 },
             )
         }
     }
+
+    if (clearConfirmVisible) {
+        ClearBrowsingDataConfirmDialog(
+            onDismiss = { clearConfirmVisible = false },
+            onConfirm = {
+                clearConfirmVisible = false
+                onClearData()
+            },
+        )
+    }
+}
+
+/** 清除浏览数据二次确认对话框（Mira 蓝白座舱风格，防止一键误删所有网站登录态）。 */
+@Composable
+internal fun ClearBrowsingDataConfirmDialog(
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val detailShape = RoundedCornerShape(VianSizing.controlCorner)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        modifier = Modifier.testTag("browser_clear_data_dialog"),
+        containerColor = colors.surface,
+        tonalElevation = 0.dp,
+        shape = RoundedCornerShape(VianSizing.cardCorner),
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(VianSpacing.md),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(CircleShape)
+                            .background(VianTheme.errorSurface),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        BrowserIcons.Trash(tint = VianTheme.statusError, size = 22.dp)
+                    }
+                    Text(
+                        text = stringResource(R.string.browser_clear_data_confirm_title),
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = colors.onSurface,
+                    )
+                }
+                VianRowDivider()
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(detailShape)
+                        .background(colors.surfaceContainer)
+                        .border(VianSizing.hairline, colors.outlineVariant, detailShape)
+                        .padding(VianSpacing.md),
+                ) {
+                    Text(
+                        text = stringResource(R.string.browser_clear_data_confirm_body),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.onSurfaceVariant,
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            CockpitActionButton(
+                text = stringResource(R.string.browser_clear_data_confirm_action),
+                onClick = onConfirm,
+                style = CockpitButtonStyle.DANGER,
+            )
+        },
+        dismissButton = {
+            VianSecondaryButton(
+                text = stringResource(R.string.browser_dialog_cancel),
+                onClick = onDismiss,
+            )
+        },
+    )
 }
 
 @Composable

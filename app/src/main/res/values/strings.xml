@@ -293,6 +293,9 @@
     <string name="browser_menu_search_engine">搜索引擎</string>
     <string name="browser_menu_capture">截取当前屏幕</string>
     <string name="browser_menu_clear_data">清除浏览数据</string>
+    <string name="browser_clear_data_confirm_title">清除所有浏览数据？</string>
+    <string name="browser_clear_data_confirm_body">将清除全部网站登录态（Cookie 与本地存储）、缓存、已打开标签页及浏览历史，无法撤销。书签与快捷导航会保留。</string>
+    <string name="browser_clear_data_confirm_action">确认清除</string>
     <string name="browser_data_cleared">已清除缓存、Cookie 与浏览历史</string>
     <string name="browser_find_hint">在页面中查找…</string>
     <string name="browser_find_prev">上一个匹配</string>

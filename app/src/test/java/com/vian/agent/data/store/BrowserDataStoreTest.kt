@@ -174,10 +174,207 @@ class BrowserDataStoreTest {
         File(tempDir, "preferences.json").writeText("{not valid json")
         File(tempDir, "bookmarks.json").writeText("corrupted")
         File(tempDir, "history.json").writeText("12345")
+        File(tempDir, "tabs.json").writeText("{truncated")
 
         val store = BrowserDataStore(tempDir)
         assertEquals(SearchEngine.DEFAULT.id, store.preferences.value.searchEngineId)
         assertTrue(store.bookmarks.value.isEmpty())
         assertTrue(store.history.value.isEmpty())
+        assertEquals(PersistedTabSession(), store.loadTabs())
+    }
+
+    @Test
+    fun savesAndLoadsPersistedTabsWithActiveId() {
+        val store = BrowserDataStore(tempDir)
+        assertEquals(PersistedTabSession(), store.loadTabs())
+
+        val session = PersistedTabSession(
+            tabs = listOf(
+                PersistedTab(
+                    id = "tab-1",
+                    url = "https://www.bilibili.com",
+                    title = "哔哩哔哩",
+                    desktopMode = true,
+                    zoomPercent = 115,
+                ),
+                PersistedTab(
+                    id = "tab-2",
+                    url = "http://192.168.1.10:8080/dashboard",
+                    title = "内网监控",
+                    desktopMode = false,
+                    zoomPercent = 350, // 超出上限应被钳制到 MAX_ZOOM_PERCENT
+                ),
+            ),
+            activeTabId = "tab-2",
+        )
+        store.saveTabs(session)
+
+        val reopened = BrowserDataStore(tempDir)
+        val loaded = reopened.loadTabs()
+        assertEquals(2, loaded.tabs.size)
+        assertEquals("tab-2", loaded.activeTabId)
+        assertEquals("tab-1", loaded.tabs[0].id)
+        assertEquals("https://www.bilibili.com", loaded.tabs[0].url)
+        assertEquals("哔哩哔哩", loaded.tabs[0].title)
+        assertTrue(loaded.tabs[0].desktopMode)
+        assertEquals(115, loaded.tabs[0].zoomPercent)
+
+        assertEquals("tab-2", loaded.tabs[1].id)
+        assertEquals("http://192.168.1.10:8080/dashboard", loaded.tabs[1].url)
+        assertFalse(loaded.tabs[1].desktopMode)
+        assertEquals(BrowserDataStore.MAX_ZOOM_PERCENT, loaded.tabs[1].zoomPercent)
+    }
+
+    @Test
+    fun filtersNonHttpUrlsAndInvalidActiveTabWhenSavingTabs() {
+        val store = BrowserDataStore(tempDir)
+        store.saveTabs(
+            PersistedTabSession(
+                tabs = listOf(
+                    PersistedTab(id = "tab-blank", url = ""),
+                    PersistedTab(id = "tab-about", url = "about:blank"),
+                    PersistedTab(id = "tab-err", url = "chrome-error://chromewebdata/"),
+                    PersistedTab(id = "tab-js", url = "javascript:alert(1)"),
+                    PersistedTab(id = "tab-file", url = "file:///etc/hosts"),
+                    PersistedTab(id = "tab-data", url = "data:text/html,hi"),
+                    PersistedTab(id = "tab-bare", url = "https://"),
+                    PersistedTab(id = "tab-ok", url = "  https://github.com/vian  ", title = "  GitHub  "),
+                    PersistedTab(id = "tab-ok", url = "https://duplicate.example"), // 重复 id 应去重
+                ),
+                activeTabId = "tab-about",
+            ),
+        )
+
+        val loaded = BrowserDataStore(tempDir).loadTabs()
+        assertEquals(1, loaded.tabs.size)
+        assertEquals("tab-ok", loaded.tabs[0].id)
+        assertEquals("https://github.com/vian", loaded.tabs[0].url)
+        assertEquals("GitHub", loaded.tabs[0].title)
+        assertNull(loaded.activeTabId)
+    }
+
+    @Test
+    fun clearsTabsWhenClearingBrowsingData() {
+        val store = BrowserDataStore(tempDir)
+        store.recordHistory("Example", "https://example.com", nowMs = 1000L)
+        store.saveTabs(
+            PersistedTabSession(
+                tabs = listOf(PersistedTab(id = "tab-1", url = "https://example.com", title = "Example")),
+                activeTabId = "tab-1",
+            ),
+        )
+        assertEquals(1, store.loadTabs().tabs.size)
+
+        store.clearBrowsingData(clearHistory = true, clearDownloads = false, clearTabs = true)
+
+        val reopened = BrowserDataStore(tempDir)
+        assertTrue(reopened.history.value.isEmpty())
+        assertTrue(reopened.loadTabs().tabs.isEmpty())
+        assertNull(reopened.loadTabs().activeTabId)
+    }
+
+    @Test
+    fun recoversTabsFromPartiallyCorruptJson() {
+        File(tempDir, "tabs.json").writeText(
+            """
+            {
+              "activeTabId": "tab-valid",
+              "tabs": [
+                "bad-entry",
+                {"id": "", "url": "https://missing-id.example"},
+                {"id": "tab-bad-scheme", "url": "javascript:void(0)"},
+                {"id": "tab-valid", "url": "https://zhihu.com", "title": "知乎", "desktopMode": true, "zoomPercent": 110}
+              ]
+            }
+            """.trimIndent(),
+        )
+
+        val loaded = BrowserDataStore(tempDir).loadTabs()
+        assertEquals(1, loaded.tabs.size)
+        assertEquals("tab-valid", loaded.activeTabId)
+        assertEquals("https://zhihu.com", loaded.tabs[0].url)
+        assertEquals("知乎", loaded.tabs[0].title)
+        assertTrue(loaded.tabs[0].desktopMode)
+        assertEquals(110, loaded.tabs[0].zoomPercent)
+    }
+
+    @Test
+    fun atomicWriteLeavesNoTempFilesAndPreservesIntegrityAcrossUpdates() {
+        val store = BrowserDataStore(tempDir)
+        repeat(20) { index ->
+            store.saveTabs(
+                PersistedTabSession(
+                    tabs = listOf(
+                        PersistedTab(
+                            id = "tab-$index",
+                            url = "https://example.com/page/$index",
+                            title = "Page $index",
+                            desktopMode = index % 2 == 0,
+                            zoomPercent = 100 + (index % 4) * 15,
+                        ),
+                    ),
+                    activeTabId = "tab-$index",
+                ),
+            )
+        }
+
+        val leftoverTmp = tempDir.listFiles()?.filter { it.name.endsWith(".tmp") }.orEmpty()
+        assertTrue("Expected no leftover .tmp files, found: $leftoverTmp", leftoverTmp.isEmpty())
+
+        val loaded = BrowserDataStore(tempDir).loadTabs()
+        assertEquals(1, loaded.tabs.size)
+        assertEquals("tab-19", loaded.activeTabId)
+        assertEquals("https://example.com/page/19", loaded.tabs[0].url)
+    }
+
+    @Test
+    fun exportsAndImportsConfigSnapshotWithoutTouchingHistoryOrTabs() {
+        val source = BrowserDataStore(tempDir)
+        source.savePreferences(
+            BrowserPreferences(
+                searchEngineId = SearchEngine.GOOGLE.id,
+                desktopMode = false,
+                zoomPercent = 130,
+                darkWebPages = true,
+                blockAppHijack = false,
+            ),
+        )
+        source.addBookmark("GitHub", "https://github.com", nowMs = 100L)
+        source.saveQuickLinks(
+            listOf(QuickLinkItem(id = "q1", title = "Docs", url = "https://docs.example.com", badge = "D")),
+        )
+        source.recordHistory("Secret History", "https://private.example.com", nowMs = 200L)
+        source.saveTabs(
+            PersistedTabSession(
+                tabs = listOf(PersistedTab(id = "tab-1", url = "https://private.example.com")),
+                activeTabId = "tab-1",
+            ),
+        )
+
+        val snapshot = source.exportSnapshot()
+
+        val targetDir = Files.createTempDirectory("browser_store_import_test").toFile()
+        try {
+            val target = BrowserDataStore(targetDir)
+            target.recordHistory("Existing Target History", "https://target.example.com", nowMs = 300L)
+            target.importSnapshot(snapshot)
+
+            val reopened = BrowserDataStore(targetDir)
+            assertEquals(SearchEngine.GOOGLE, reopened.preferences.value.searchEngine)
+            assertFalse(reopened.preferences.value.desktopMode)
+            assertEquals(130, reopened.preferences.value.zoomPercent)
+            assertTrue(reopened.preferences.value.darkWebPages)
+            assertFalse(reopened.preferences.value.blockAppHijack)
+            assertEquals(1, reopened.bookmarks.value.size)
+            assertEquals("https://github.com", reopened.bookmarks.value.first().url)
+            assertEquals(1, reopened.quickLinks.value.size)
+            assertEquals("https://docs.example.com", reopened.quickLinks.value.first().url)
+            // 历史和标签页不应被配置快照覆盖或带入
+            assertEquals(1, reopened.history.value.size)
+            assertEquals("https://target.example.com", reopened.history.value.first().url)
+            assertTrue(reopened.loadTabs().tabs.isEmpty())
+        } finally {
+            targetDir.deleteRecursively()
+        }
     }
 }

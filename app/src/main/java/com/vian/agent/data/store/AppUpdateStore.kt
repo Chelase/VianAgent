@@ -2,9 +2,11 @@ package com.vian.agent.data.store
 
 import android.content.Context
 import androidx.datastore.core.DataStore
+import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -12,11 +14,16 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.vian.agent.core.update.UpdateDecision
 import com.vian.agent.core.update.UpdateHistory
 import com.vian.agent.core.update.UpdateStore
+import java.io.IOException
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.first
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
-private val Context.updatePrefs by preferencesDataStore(name = "app_update")
+private val Context.updatePrefs by preferencesDataStore(
+    name = "app_update",
+    corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
+)
 
 class AppUpdateStore(private val prefs: DataStore<Preferences>) : UpdateStore {
     constructor(context: Context) : this(context.applicationContext.updatePrefs)
@@ -28,7 +35,11 @@ class AppUpdateStore(private val prefs: DataStore<Preferences>) : UpdateStore {
     private val manifest = stringPreferencesKey("available")
 
     override suspend fun read(): UpdateHistory {
-        val values = prefs.data.first()
+        val values = prefs.data
+            .catch { error ->
+                if (error is IOException) emit(emptyPreferences()) else throw error
+            }
+            .first()
         return UpdateHistory(
             enabled = values[enabled] ?: true,
             localVersion = values[localVersion] ?: 0,

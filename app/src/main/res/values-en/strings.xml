@@ -290,6 +290,9 @@
     <string name="browser_menu_search_engine">Search engine</string>
     <string name="browser_menu_capture">Capture screen</string>
     <string name="browser_menu_clear_data">Clear browsing data</string>
+    <string name="browser_clear_data_confirm_title">Clear all browsing data?</string>
+    <string name="browser_clear_data_confirm_body">This will remove all site logins (cookies and site storage), cache, open tabs, and browsing history. This cannot be undone. Bookmarks and quick links will be kept.</string>
+    <string name="browser_clear_data_confirm_action">Clear data</string>
     <string name="browser_data_cleared">Cleared cache, cookies, and history</string>
     <string name="browser_find_hint">Find in page…</string>
     <string name="browser_find_prev">Previous match</string>

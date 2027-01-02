@@ -123,4 +123,30 @@
     <string name="carplay_panel_about_eyebrow">LIGHTWEIGHT BOUNDARIES</string>
     <string name="carplay_panel_about_title">轻量版说明与边界</string>
     <string name="carplay_about_body">Vian 轻量版以 DiPlay（com.shihab.diplay）为主参考外部接收端，并兼容 AutoKit 与自定义包名。本应用保持轻内核与合规边界：不内置 GPL 协议栈、不打包 MFi 私钥、不分发或静默安装第三方 APK。车机自行安装 DiPlay 或盒子配套应用后，可在此一键打开或通过 MOSS-Live 语音说“打开 CarPlay”启动；退出时在接收端返回车机或说“返回维安”。</string>
+
+    <!-- 数据持久与口令加密备份 -->
+    <string name="settings_panel_backup_eyebrow">DATA &amp; ENCRYPTED BACKUP</string>
+    <string name="settings_panel_backup_title">数据持久与加密备份</string>
+    <string name="backup_note_persistence">同包名同签名覆盖安装或更新会自动保留模型配置、API Key 与浏览器登录态；换车或重装前，可导出或恢复口令加密备份（.vianbackup）。</string>
+    <string name="backup_action_export">导出加密备份</string>
+    <string name="backup_action_import">从备份恢复</string>
+    <string name="backup_status_busy">正在处理加密备份…</string>
+    <string name="backup_dialog_export_title">设置备份加密口令</string>
+    <string name="backup_dialog_export_hint">将使用 AES-256-GCM 加密模型配置、密钥、MOSS-Live、MCP、车控、CarPlay 与浏览器书签。请牢记口令，遗失后无法找回。</string>
+    <string name="backup_dialog_import_title">输入备份解密口令</string>
+    <string name="backup_dialog_import_hint">输入导出该 .vianbackup 文件时设置的加密口令，校验通过后自动恢复全部配置。</string>
+    <string name="backup_dialog_passphrase_label">加密口令</string>
+    <string name="backup_dialog_passphrase_confirm_label">确认加密口令</string>
+    <string name="backup_dialog_err_too_short">口令长度至少需要 4 位</string>
+    <string name="backup_dialog_err_mismatch">两次输入的口令不一致</string>
+    <string name="backup_dialog_export_confirm">选择保存位置</string>
+    <string name="backup_dialog_import_confirm">选择备份文件</string>
+    <string name="backup_status_export_done">已导出加密备份，请妥善保管口令</string>
+    <string name="backup_status_export_failed">导出备份失败：%1$s</string>
+    <string name="backup_status_import_done">已恢复 %1$d 项配置（模型、MOSS、MCP、车控、CarPlay 等）</string>
+    <string name="backup_status_wrong_passphrase">备份口令错误，请重试</string>
+    <string name="backup_status_corrupt_file">备份文件损坏或格式无效</string>
+    <string name="backup_status_unsupported_version">备份版本过高，请先升级 Vian</string>
+    <string name="backup_status_empty_passphrase">口令不能为空</string>
+    <string name="backup_status_io_failed">读取备份文件失败：%1$s</string>
 </resources>

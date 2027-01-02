@@ -86,17 +86,43 @@ internal fun ModelForm(
 ) {
     val colors = MaterialTheme.colorScheme
     with(draft) {
-        // 离开本组立即恢复密钥遮罩。异步回填不能覆盖已编辑的草稿。
+        // 离开本组立即恢复密钥遮罩。异步回填不能覆盖已编辑字段，但会补齐未编辑字段以免误清既有 API Key。
         var showKey by remember { mutableStateOf(false) }
         var submitted by remember { mutableStateOf(false) }
+        var baseUrlEdited by remember { mutableStateOf(false) }
+        var modelNameEdited by remember { mutableStateOf(false) }
+        var apiKeyEdited by remember { mutableStateOf(false) }
+
+        val effectiveApiKey = if (!apiKeyEdited && apiKey.isBlank() && current != null && current.third.isNotBlank()) {
+            current.third
+        } else {
+            apiKey.trim()
+        }
         val matches = current != null && current.first == baseUrl.trim() &&
-            current.second == model.trim() && current.third == apiKey.trim()
+            current.second == model.trim() && current.third == effectiveApiKey
         LaunchedEffect(current, matches) {
-            if (matches) modelDraftEdited = false
-            if (current != null && !modelDraftEdited) {
-                baseUrl = current.first
-                model = current.second
-                apiKey = current.third
+            if (matches) {
+                modelDraftEdited = false
+                baseUrlEdited = false
+                modelNameEdited = false
+                apiKeyEdited = false
+            }
+            if (current != null) {
+                if (!modelDraftEdited) {
+                    baseUrl = current.first
+                    model = current.second
+                    apiKey = current.third
+                } else {
+                    if (!baseUrlEdited && baseUrl.isBlank() && current.first.isNotBlank()) {
+                        baseUrl = current.first
+                    }
+                    if (!modelNameEdited && model.isBlank() && current.second.isNotBlank()) {
+                        model = current.second
+                    }
+                    if (!apiKeyEdited && apiKey.isBlank() && current.third.isNotBlank()) {
+                        apiKey = current.third
+                    }
+                }
             }
         }
         fun edited() {
@@ -158,12 +184,12 @@ internal fun ModelForm(
                     modifier = Modifier.fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(VianSpacing.md),
                 ) {
-                    Field(R.string.chat_config_baseurl, baseUrl, { baseUrl = it; edited() })
-                    Field(R.string.chat_config_model, model, { model = it; edited() })
+                    Field(R.string.chat_config_baseurl, baseUrl, { baseUrl = it; baseUrlEdited = true; edited() })
+                    Field(R.string.chat_config_model, model, { model = it; modelNameEdited = true; edited() })
                     Field(
                         label = R.string.chat_config_key,
                         value = apiKey,
-                        onValueChange = { apiKey = it; edited() },
+                        onValueChange = { apiKey = it; apiKeyEdited = true; edited() },
                         keyboardType = KeyboardType.Password,
                         imeAction = ImeAction.Done,
                         visual = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
@@ -192,7 +218,7 @@ internal fun ModelForm(
                             onClick = {
                                 showKey = false
                                 submitted = true
-                                onSave(baseUrl.trim(), model.trim(), apiKey.trim())
+                                onSave(baseUrl.trim(), model.trim(), effectiveApiKey)
                             },
                             enabled = baseUrl.isNotBlank() && model.isNotBlank() && !matches,
                         )

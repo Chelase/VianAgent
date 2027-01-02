@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -27,9 +29,11 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -54,6 +58,10 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -209,6 +217,15 @@ fun SettingsScreen(
     onSelectCarPlayReceiver: (String?) -> Unit = {},
     onSaveCustomCarPlayPackage: (String) -> Unit = {},
     onToggleObserveDiPlayStatus: (Boolean) -> Unit = {},
+    onSaveAndStartMossSession: (MossLiveConfig) -> Unit = {
+        onSaveMossConfig(it)
+        onStartMossTestSession()
+    },
+    backupBusy: Boolean = false,
+    backupStatusMessage: String? = null,
+    backupStatusIsError: Boolean = false,
+    onRequestExportBackup: (passphrase: String) -> Unit = {},
+    onRequestImportBackup: (passphrase: String) -> Unit = {},
 ) {
     var selected by rememberSaveable { mutableStateOf(Section.Model) }
     LaunchedEffect(requestedSection) {
@@ -349,6 +366,7 @@ fun SettingsScreen(
                                     onFetchVoices = onFetchMossVoices,
                                     onStartTestSession = onStartMossTestSession,
                                     onStopSession = onStopMossSession,
+                                    onSaveAndStartTestSession = onSaveAndStartMossSession,
                                 )
                                 Section.CarControl -> CarControlForm(
                                     status = controlStatus,
@@ -394,6 +412,11 @@ fun SettingsScreen(
                                     onAutoCheckChange = onAutoCheckChange,
                                     manualUpdateFailure = manualUpdateFailure,
                                     canLaunchInstaller = canLaunchInstaller,
+                                    backupBusy = backupBusy,
+                                    backupStatusMessage = backupStatusMessage,
+                                    backupStatusIsError = backupStatusIsError,
+                                    onRequestExportBackup = onRequestExportBackup,
+                                    onRequestImportBackup = onRequestImportBackup,
                                     onOpenEngineer = onOpenEngineer,
                                 )
                             }
@@ -703,6 +726,11 @@ private fun GeneralWorkspace(
     onAutoCheckChange: (Boolean) -> Unit,
     manualUpdateFailure: UpdateFailure?,
     canLaunchInstaller: Boolean,
+    backupBusy: Boolean,
+    backupStatusMessage: String?,
+    backupStatusIsError: Boolean,
+    onRequestExportBackup: (passphrase: String) -> Unit,
+    onRequestImportBackup: (passphrase: String) -> Unit,
     onOpenEngineer: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -818,13 +846,289 @@ private fun GeneralWorkspace(
         )
     }
 
-    // 面板 3：工程师诊断入口
+    // 面板 3：数据持久与口令加密备份
+    EncryptedBackupPanel(
+        backupBusy = backupBusy,
+        backupStatusMessage = backupStatusMessage,
+        backupStatusIsError = backupStatusIsError,
+        onRequestExportBackup = onRequestExportBackup,
+        onRequestImportBackup = onRequestImportBackup,
+    )
+
+    // 面板 4：工程师诊断入口
     CockpitPanel(
         eyebrow = stringResource(R.string.settings_panel_engineer_eyebrow),
         title = stringResource(R.string.settings_panel_engineer_title),
         tone = CockpitSurfaceTone.PANEL,
     ) {
         EngineerEntryRow(onClick = onOpenEngineer)
+    }
+}
+
+private enum class BackupDialogMode { EXPORT, IMPORT }
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun EncryptedBackupPanel(
+    backupBusy: Boolean,
+    backupStatusMessage: String?,
+    backupStatusIsError: Boolean,
+    onRequestExportBackup: (passphrase: String) -> Unit,
+    onRequestImportBackup: (passphrase: String) -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val extended = VianTheme
+    var dialogMode by remember { mutableStateOf<BackupDialogMode?>(null) }
+
+    CockpitPanel(
+        eyebrow = stringResource(R.string.settings_panel_backup_eyebrow),
+        title = stringResource(R.string.settings_panel_backup_title),
+        tone = CockpitSurfaceTone.PANEL,
+        headerTrailing = {
+            if (backupBusy) {
+                VianStatusBadge(
+                    text = stringResource(R.string.backup_status_busy),
+                    tone = VianStatusTone.INFO,
+                )
+            }
+        },
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(VianSpacing.md),
+        ) {
+            CockpitWell(
+                modifier = Modifier.fillMaxWidth(),
+                borderColor = colors.primary.copy(alpha = 0.24f),
+                contentPadding = PaddingValues(18.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(VianSpacing.md),
+                    verticalAlignment = Alignment.Top,
+                ) {
+                    val lockBadgeShape = RoundedCornerShape(10.dp)
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(lockBadgeShape)
+                            .background(colors.primaryContainer),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        BackupLockIcon(tint = colors.primary, size = 19.dp)
+                    }
+                    Text(
+                        text = stringResource(R.string.backup_note_persistence),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(VianSpacing.md),
+                verticalArrangement = Arrangement.spacedBy(VianSpacing.sm),
+            ) {
+                CockpitActionButton(
+                    text = stringResource(R.string.backup_action_export),
+                    style = CockpitButtonStyle.PRIMARY,
+                    enabled = !backupBusy,
+                    onClick = { dialogMode = BackupDialogMode.EXPORT },
+                    modifier = Modifier.testTag("settings_backup_export"),
+                )
+                CockpitActionButton(
+                    text = stringResource(R.string.backup_action_import),
+                    style = CockpitButtonStyle.SECONDARY,
+                    enabled = !backupBusy,
+                    onClick = { dialogMode = BackupDialogMode.IMPORT },
+                    modifier = Modifier.testTag("settings_backup_import"),
+                )
+            }
+
+            if (!backupBusy && !backupStatusMessage.isNullOrBlank()) {
+                val statusTone = if (backupStatusIsError) VianStatusTone.ERROR else VianStatusTone.SUCCESS
+                val statusColor = if (backupStatusIsError) extended.statusError else extended.statusSuccess
+                CockpitWell(
+                    modifier = Modifier.fillMaxWidth(),
+                    borderColor = statusColor.copy(alpha = 0.45f),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(VianSpacing.sm),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        VianStatusDot(tone = statusTone)
+                        Text(
+                            text = backupStatusMessage,
+                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                            color = statusColor,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    val activeMode = dialogMode
+    if (activeMode != null) {
+        BackupPassphraseDialog(
+            mode = activeMode,
+            onDismiss = { dialogMode = null },
+            onConfirm = { passphrase ->
+                dialogMode = null
+                when (activeMode) {
+                    BackupDialogMode.EXPORT -> onRequestExportBackup(passphrase)
+                    BackupDialogMode.IMPORT -> onRequestImportBackup(passphrase)
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun BackupPassphraseDialog(
+    mode: BackupDialogMode,
+    onDismiss: () -> Unit,
+    onConfirm: (String) -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val extended = VianTheme
+    var passphrase by remember(mode) { mutableStateOf("") }
+    var confirmPassphrase by remember(mode) { mutableStateOf("") }
+    var showPassphrase by remember(mode) { mutableStateOf(false) }
+    var errorRes by remember(mode) { mutableStateOf<Int?>(null) }
+
+    val isExport = mode == BackupDialogMode.EXPORT
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = extended.panelElevated,
+        shape = RoundedCornerShape(VianSizing.cardCorner),
+        title = {
+            Text(
+                text = stringResource(
+                    if (isExport) R.string.backup_dialog_export_title else R.string.backup_dialog_import_title,
+                ),
+                style = MaterialTheme.typography.headlineSmall,
+                color = colors.onSurface,
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(VianSpacing.md),
+            ) {
+                Note(
+                    stringResource(
+                        if (isExport) R.string.backup_dialog_export_hint else R.string.backup_dialog_import_hint,
+                    ),
+                )
+                CockpitTextField(
+                    label = stringResource(R.string.backup_dialog_passphrase_label),
+                    value = passphrase,
+                    onValueChange = {
+                        passphrase = it
+                        errorRes = null
+                    },
+                    keyboardType = KeyboardType.Password,
+                    imeAction = if (isExport) ImeAction.Next else ImeAction.Done,
+                    visualTransformation = if (showPassphrase) VisualTransformation.None else PasswordVisualTransformation(),
+                    isError = errorRes != null,
+                    trailingIcon = {
+                        TextButton(
+                            onClick = { showPassphrase = !showPassphrase },
+                            modifier = Modifier.heightIn(min = VianSizing.touchTarget),
+                        ) {
+                            Text(
+                                text = stringResource(
+                                    if (showPassphrase) R.string.settings_hide_key else R.string.settings_show_key,
+                                ),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = colors.primary,
+                            )
+                        }
+                    },
+                )
+                if (isExport) {
+                    CockpitTextField(
+                        label = stringResource(R.string.backup_dialog_passphrase_confirm_label),
+                        value = confirmPassphrase,
+                        onValueChange = {
+                            confirmPassphrase = it
+                            errorRes = null
+                        },
+                        keyboardType = KeyboardType.Password,
+                        imeAction = ImeAction.Done,
+                        visualTransformation = if (showPassphrase) VisualTransformation.None else PasswordVisualTransformation(),
+                        isError = errorRes == R.string.backup_dialog_err_mismatch,
+                    )
+                }
+                errorRes?.let { resId ->
+                    Note(stringResource(resId), extended.statusError)
+                }
+            }
+        },
+        confirmButton = {
+            CockpitActionButton(
+                text = stringResource(
+                    if (isExport) R.string.backup_dialog_export_confirm else R.string.backup_dialog_import_confirm,
+                ),
+                style = CockpitButtonStyle.PRIMARY,
+                onClick = {
+                    val trimmed = passphrase.trim()
+                    val validationErr = when {
+                        trimmed.isEmpty() -> R.string.backup_status_empty_passphrase
+                        isExport && trimmed.length < 4 -> R.string.backup_dialog_err_too_short
+                        isExport && trimmed != confirmPassphrase.trim() -> R.string.backup_dialog_err_mismatch
+                        else -> null
+                    }
+                    if (validationErr != null) {
+                        errorRes = validationErr
+                    } else {
+                        onConfirm(trimmed)
+                    }
+                },
+            )
+        },
+        dismissButton = {
+            CockpitActionButton(
+                text = stringResource(R.string.settings_mcp_cancel),
+                style = CockpitButtonStyle.SECONDARY,
+                onClick = onDismiss,
+            )
+        },
+    )
+}
+
+@Composable
+private fun BackupLockIcon(tint: Color, size: Dp) {
+    Canvas(modifier = Modifier.size(size)) {
+        val s = this.size.minDimension
+        val sw = s * 0.105f
+        val stroke = Stroke(width = sw, cap = StrokeCap.Round)
+        drawArc(
+            color = tint,
+            startAngle = 180f,
+            sweepAngle = 180f,
+            useCenter = false,
+            topLeft = Offset(s * 0.28f, s * 0.12f),
+            size = Size(s * 0.44f, s * 0.44f),
+            style = stroke,
+        )
+        drawLine(tint, Offset(s * 0.28f, s * 0.34f), Offset(s * 0.28f, s * 0.46f), sw, StrokeCap.Round)
+        drawLine(tint, Offset(s * 0.72f, s * 0.34f), Offset(s * 0.72f, s * 0.46f), sw, StrokeCap.Round)
+        drawRoundRect(
+            color = tint,
+            topLeft = Offset(s * 0.18f, s * 0.44f),
+            size = Size(s * 0.64f, s * 0.44f),
+            cornerRadius = CornerRadius(s * 0.12f, s * 0.12f),
+            style = stroke,
+        )
+        drawCircle(color = tint, radius = sw * 0.62f, center = Offset(s * 0.50f, s * 0.66f))
     }
 }
 

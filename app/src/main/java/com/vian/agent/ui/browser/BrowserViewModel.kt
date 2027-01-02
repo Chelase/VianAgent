@@ -90,6 +90,11 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         tabManager.onTrimMemory(level)
     }
 
+    /** 立即将 WebView Cookie 刷盘并持久化当前非无痕标签页（供 onPause/onStop 及安装更新前调用）。 */
+    fun flushSession() {
+        tabManager.flushSession()
+    }
+
     // -------------------------------------------------------- 导航与标签操作
 
     fun navigate(input: String) = tabManager.navigate(input)

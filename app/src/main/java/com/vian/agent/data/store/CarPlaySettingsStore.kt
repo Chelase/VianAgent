@@ -2,6 +2,7 @@ package com.vian.agent.data.store
 
 import android.content.Context
 import androidx.datastore.core.DataStore
+import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
@@ -19,7 +20,10 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 
-private val Context.carPlayDataStore: DataStore<Preferences> by preferencesDataStore(name = "carplay_prefs")
+private val Context.carPlayDataStore: DataStore<Preferences> by preferencesDataStore(
+    name = "carplay_prefs",
+    corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
+)
 
 /** Persisted user preferences for lightweight external CarPlay receiver integration. */
 data class CarPlaySettingsSnapshot(
@@ -78,6 +82,28 @@ class CarPlaySettingsStore(context: Context) {
     suspend fun setObserveDiPlayStatus(enabled: Boolean) {
         appContext.carPlayDataStore.edit { prefs ->
             prefs[KEY_OBSERVE_DIPLAY_STATUS] = enabled
+        }
+    }
+
+    suspend fun saveAll(
+        preferredPackage: String?,
+        customPackage: String,
+        observeDiPlayStatus: Boolean,
+    ) {
+        val normalizedPreferred = preferredPackage?.trim()?.takeIf { it.isNotEmpty() }
+        val normalizedCustom = customPackage.trim()
+        appContext.carPlayDataStore.edit { prefs ->
+            if (normalizedPreferred == null) {
+                prefs.remove(KEY_PREFERRED_PACKAGE)
+            } else {
+                prefs[KEY_PREFERRED_PACKAGE] = normalizedPreferred
+            }
+            if (normalizedCustom.isEmpty()) {
+                prefs.remove(KEY_CUSTOM_PACKAGE)
+            } else {
+                prefs[KEY_CUSTOM_PACKAGE] = normalizedCustom
+            }
+            prefs[KEY_OBSERVE_DIPLAY_STATUS] = observeDiPlayStatus
         }
     }
 

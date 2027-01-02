@@ -3,6 +3,7 @@ package com.vian.agent.data.store
 import android.content.Context
 import com.vian.agent.core.web.SearchEngine
 import java.io.File
+import java.io.FileOutputStream
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.util.UUID
@@ -77,6 +78,28 @@ data class DownloadItem(
     val createdAt: Long,
 )
 
+/** 持久化的非无痕标签页状态（用于跨进程重启与覆盖安装恢复）。 */
+data class PersistedTab(
+    val id: String,
+    val url: String,
+    val title: String = "",
+    val desktopMode: Boolean = false,
+    val zoomPercent: Int = 100,
+)
+
+/** 持久化的浏览器标签会话快照。 */
+data class PersistedTabSession(
+    val tabs: List<PersistedTab> = emptyList(),
+    val activeTabId: String? = null,
+)
+
+/** 可导入/导出的非敏感浏览器配置快照（仅含偏好、书签与快捷导航，不含 Cookie、历史或会话）。 */
+data class BrowserConfigSnapshot(
+    val preferences: BrowserPreferences = BrowserPreferences(),
+    val bookmarks: List<BookmarkItem> = emptyList(),
+    val quickLinks: List<QuickLinkItem> = BrowserDataStore.DEFAULT_QUICK_LINKS,
+)
+
 /**
  * 浏览器私有本地持久化仓库（偏好设置、书签、历史、快捷方式、下载记录）。
  *
@@ -95,6 +118,7 @@ class BrowserDataStore(
     private val historyFile: File get() = File(storageDir, "history.json")
     private val quickLinksFile: File get() = File(storageDir, "quick_links.json")
     private val downloadsFile: File get() = File(storageDir, "downloads.json")
+    private val tabsFile: File get() = File(storageDir, "tabs.json")
 
     private val _preferences = MutableStateFlow(readPreferencesFromDisk())
     val preferences: StateFlow<BrowserPreferences> = _preferences.asStateFlow()
@@ -207,6 +231,23 @@ class BrowserDataStore(
             addBookmark(title = title, url = url, nowMs = nowMs)
             true
         }
+    }
+
+    fun saveBookmarks(items: List<BookmarkItem>) = synchronized(lock) {
+        val seenKeys = HashSet<String>()
+        val sanitized = items.mapNotNull { item ->
+            val cleanUrl = item.url.trim()
+            val key = normalizeUrlKey(cleanUrl)
+            if (key.isEmpty() || !seenKeys.add(key)) return@mapNotNull null
+            BookmarkItem(
+                id = item.id.trim().ifEmpty { newId() },
+                title = item.title.trim().ifEmpty { cleanUrl },
+                url = cleanUrl,
+                createdAt = item.createdAt,
+            )
+        }
+        atomicWrite(bookmarksFile, encodeBookmarks(sanitized))
+        _bookmarks.value = sanitized
     }
 
     fun clearBookmarks() = synchronized(lock) {
@@ -381,12 +422,72 @@ class BrowserDataStore(
         _downloads.value = emptyList()
     }
 
-    /** 清理浏览数据（默认清历史，可选同时清下载列表）。 */
-    fun clearBrowsingData(clearHistory: Boolean = true, clearDownloads: Boolean = false) =
-        synchronized(lock) {
-            if (clearHistory) clearHistory()
-            if (clearDownloads) clearDownloads()
-        }
+    // -------------------------------------------------------------- 标签页会话
+
+    /** 读取持久化的非无痕标签会话；文件缺失或损坏时安全返回空会话。 */
+    fun loadTabs(): PersistedTabSession = synchronized(lock) {
+        readTabsFromDisk()
+    }
+
+    /** 持久化非无痕标签会话，自动过滤空白与非 http(s) 地址，并做 fsync 原子写盘。 */
+    fun saveTabs(session: PersistedTabSession) = synchronized(lock) {
+        val seenIds = HashSet<String>()
+        val sanitizedTabs = session.tabs.mapNotNull { tab ->
+            val cleanUrl = tab.url.trim()
+            if (!isPersistableTabUrl(cleanUrl)) return@mapNotNull null
+            val cleanId = tab.id.trim().ifEmpty { newId() }
+            if (!seenIds.add(cleanId)) return@mapNotNull null
+            PersistedTab(
+                id = cleanId,
+                url = cleanUrl,
+                title = tab.title.trim(),
+                desktopMode = tab.desktopMode,
+                zoomPercent = tab.zoomPercent.coerceIn(MIN_ZOOM_PERCENT, MAX_ZOOM_PERCENT),
+            )
+        }.take(MAX_PERSISTED_TABS)
+        val resolvedActiveId = session.activeTabId
+            ?.trim()
+            ?.takeIf { id -> sanitizedTabs.any { it.id == id } }
+        val sanitizedSession = PersistedTabSession(
+            tabs = sanitizedTabs,
+            activeTabId = resolvedActiveId,
+        )
+        atomicWrite(tabsFile, encodeTabs(sanitizedSession))
+    }
+
+    /** 清空持久化的标签页会话。 */
+    fun clearTabs() = synchronized(lock) {
+        atomicWrite(tabsFile, encodeTabs(PersistedTabSession()))
+    }
+
+    // -------------------------------------------------------------- 配置快照导入导出
+
+    /** 导出浏览器偏好、书签与快捷导航快照（不含 Cookie、历史、下载与打开标签）。 */
+    fun exportSnapshot(): BrowserConfigSnapshot = synchronized(lock) {
+        BrowserConfigSnapshot(
+            preferences = _preferences.value,
+            bookmarks = _bookmarks.value,
+            quickLinks = _quickLinks.value,
+        )
+    }
+
+    /** 导入浏览器偏好、书签与快捷导航快照（不影响 Cookie、历史与当前标签）。 */
+    fun importSnapshot(snapshot: BrowserConfigSnapshot) = synchronized(lock) {
+        savePreferences(snapshot.preferences)
+        saveBookmarks(snapshot.bookmarks)
+        saveQuickLinks(snapshot.quickLinks)
+    }
+
+    /** 清理浏览数据（默认清历史，可选同时清下载列表与已打开标签会话）。 */
+    fun clearBrowsingData(
+        clearHistory: Boolean = true,
+        clearDownloads: Boolean = false,
+        clearTabs: Boolean = false,
+    ) = synchronized(lock) {
+        if (clearHistory) clearHistory()
+        if (clearDownloads) clearDownloads()
+        if (clearTabs) clearTabs()
+    }
 
     // ---------------------------------------------------------- 磁盘读写与编解码
 
@@ -477,6 +578,31 @@ class BrowserDataStore(
         }.take(MAX_DOWNLOAD_ITEMS)
     }
 
+    private fun readTabsFromDisk(): PersistedTabSession {
+        val text = readFileOrNull(tabsFile) ?: return PersistedTabSession()
+        val obj = parseJsonObject(text) ?: return PersistedTabSession()
+        val array = obj["tabs"] as? JsonArray ?: return PersistedTabSession()
+        val seenIds = HashSet<String>()
+        val tabs = array.mapNotNull { elem ->
+            val tabObj = elem as? JsonObject ?: return@mapNotNull null
+            val id = tabObj.str("id")?.trim()?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+            val url = tabObj.str("url")?.trim() ?: return@mapNotNull null
+            if (!isPersistableTabUrl(url)) return@mapNotNull null
+            if (!seenIds.add(id)) return@mapNotNull null
+            PersistedTab(
+                id = id,
+                url = url,
+                title = tabObj.str("title").orEmpty().trim(),
+                desktopMode = tabObj.bool("desktopMode") ?: false,
+                zoomPercent = (tabObj.int("zoomPercent") ?: 100).coerceIn(MIN_ZOOM_PERCENT, MAX_ZOOM_PERCENT),
+            )
+        }.take(MAX_PERSISTED_TABS)
+        val activeId = obj.str("activeTabId")
+            ?.trim()
+            ?.takeIf { id -> tabs.any { it.id == id } }
+        return PersistedTabSession(tabs = tabs, activeTabId = activeId)
+    }
+
     private fun encodePreferences(prefs: BrowserPreferences): String = buildJsonObject {
         put("searchEngineId", prefs.searchEngineId)
         put("desktopMode", prefs.desktopMode)
@@ -542,6 +668,30 @@ class BrowserDataStore(
         }
     }.toString()
 
+    private fun encodeTabs(session: PersistedTabSession): String = buildJsonObject {
+        if (session.activeTabId != null) {
+            put("activeTabId", session.activeTabId)
+        } else {
+            put("activeTabId", JsonNull)
+        }
+        put(
+            "tabs",
+            buildJsonArray {
+                session.tabs.forEach { tab ->
+                    add(
+                        buildJsonObject {
+                            put("id", tab.id)
+                            put("url", tab.url)
+                            put("title", tab.title)
+                            put("desktopMode", tab.desktopMode)
+                            put("zoomPercent", tab.zoomPercent)
+                        },
+                    )
+                }
+            },
+        )
+    }.toString()
+
     private fun readFileOrNull(file: File): String? = runCatching {
         if (!file.isFile) null else file.readText(Charsets.UTF_8)
     }.getOrNull()
@@ -551,8 +701,13 @@ class BrowserDataStore(
         if (parent != null && !parent.exists()) {
             parent.mkdirs()
         }
+        val bytes = content.toByteArray(Charsets.UTF_8)
         val tmp = File(file.parentFile, "${file.name}.tmp")
-        tmp.writeText(content, Charsets.UTF_8)
+        FileOutputStream(tmp).use { out ->
+            out.write(bytes)
+            out.flush()
+            out.fd.sync()
+        }
         try {
             Files.move(
                 tmp.toPath(),
@@ -568,7 +723,11 @@ class BrowserDataStore(
                     StandardCopyOption.REPLACE_EXISTING,
                 )
             } catch (_: Throwable) {
-                file.writeText(content, Charsets.UTF_8)
+                FileOutputStream(file).use { out ->
+                    out.write(bytes)
+                    out.flush()
+                    runCatching { out.fd.sync() }
+                }
                 tmp.delete()
             }
         }
@@ -594,11 +753,16 @@ class BrowserDataStore(
 
     private fun normalizeUrlKey(url: String): String = url.trim().trimEnd('/').lowercase()
 
+    private fun isPersistableTabUrl(url: String): Boolean =
+        (url.startsWith("http://", ignoreCase = true) && url.length > "http://".length) ||
+            (url.startsWith("https://", ignoreCase = true) && url.length > "https://".length)
+
     private fun newId(): String = UUID.randomUUID().toString()
 
     companion object {
         const val MAX_HISTORY_ITEMS = 500
         const val MAX_DOWNLOAD_ITEMS = 200
+        const val MAX_PERSISTED_TABS = 20
         const val MIN_ZOOM_PERCENT = 50
         const val MAX_ZOOM_PERCENT = 200
 

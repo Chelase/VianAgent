@@ -2,16 +2,23 @@ package com.vian.agent.data.store
 
 import android.content.Context
 import androidx.datastore.core.DataStore
+import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.vian.agent.core.tools.mcp.McpServerConfig
 import com.vian.agent.core.tools.mcp.McpServerConfigCodec
 import com.vian.agent.core.tools.mcp.McpServerConfigSource
+import java.io.IOException
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.first
 
-private val Context.mcpServerDataStore: DataStore<Preferences> by preferencesDataStore(name = "mcp_servers")
+private val Context.mcpServerDataStore: DataStore<Preferences> by preferencesDataStore(
+    name = "mcp_servers",
+    corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
+)
 
 /**
  * MCP server 配置的私有持久化。
@@ -20,14 +27,22 @@ private val Context.mcpServerDataStore: DataStore<Preferences> by preferencesDat
  * token 与 LLM apiKey 同级：只出现在这里与请求头，日志走 [McpServerConfig.toString] 的掩码形态。
  */
 class McpServerStore(
-    private val context: Context,
+    context: Context,
 ) : McpServerConfigSource {
 
-    override suspend fun servers(): List<McpServerConfig> =
-        McpServerConfigCodec.decode(context.mcpServerDataStore.data.first()[KEY_SERVERS])
+    private val appContext = context.applicationContext
+
+    override suspend fun servers(): List<McpServerConfig> {
+        val prefs = appContext.mcpServerDataStore.data
+            .catch { error ->
+                if (error is IOException) emit(emptyPreferences()) else throw error
+            }
+            .first()
+        return McpServerConfigCodec.decode(prefs[KEY_SERVERS])
+    }
 
     suspend fun save(configs: List<McpServerConfig>) {
-        context.mcpServerDataStore.edit { prefs ->
+        appContext.mcpServerDataStore.edit { prefs ->
             if (configs.isEmpty()) {
                 prefs.remove(KEY_SERVERS)
             } else {
@@ -37,7 +52,7 @@ class McpServerStore(
     }
 
     suspend fun clear() {
-        context.mcpServerDataStore.edit { it.clear() }
+        appContext.mcpServerDataStore.edit { it.clear() }
     }
 
     private companion object {

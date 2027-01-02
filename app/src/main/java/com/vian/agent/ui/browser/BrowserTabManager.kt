@@ -13,6 +13,7 @@ import android.net.http.SslError
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
+import android.os.Looper
 import android.os.Message
 import android.view.View
 import android.view.ViewGroup
@@ -46,6 +47,8 @@ import com.vian.agent.core.web.WebCapability
 import com.vian.agent.data.store.BrowserDataStore
 import com.vian.agent.data.store.DownloadItem
 import com.vian.agent.data.store.DownloadStatus
+import com.vian.agent.data.store.PersistedTab
+import com.vian.agent.data.store.PersistedTabSession
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.FileOutputStream
@@ -209,7 +212,7 @@ class BrowserTabManager(
             incognito = incognito,
             zoomPercent = zoomPercent,
             favicon = favicon,
-            isHibernated = webView == null && savedState != null,
+            isHibernated = webView == null && (savedState != null || (hasContent && url.isNotBlank())),
         )
 
         fun toSummary(activeId: String?): TabSummary = TabSummary(
@@ -243,6 +246,9 @@ class BrowserTabManager(
 
     @Volatile
     private var lastJsDialogText: String? = null
+
+    @Volatile
+    private var lastPersistedSession: PersistedTabSession? = null
 
     @Volatile
     private var controlStateInternal: AgentControlState = AgentControlState.IDLE
@@ -282,6 +288,51 @@ class BrowserTabManager(
             return
         }
 
+        val persisted = dataStore.loadTabs()
+        val restoredSavedTabs = persisted.tabs.take(MAX_TABS)
+        if (restoredSavedTabs.isNotEmpty()) {
+            syncTabCounter(restoredSavedTabs.map { it.id })
+            val restoredTabs = restoredSavedTabs.map { saved ->
+                ManagedTab(
+                    id = saved.id,
+                    title = saved.title.ifBlank { BrowserNavigationPolicy.displayHost(saved.url) },
+                    url = saved.url,
+                    hasContent = true,
+                    owner = TabOwner.USER,
+                    desktopMode = saved.desktopMode,
+                    incognito = false,
+                    zoomPercent = saved.zoomPercent.coerceIn(
+                        BrowserDataStore.MIN_ZOOM_PERCENT,
+                        BrowserDataStore.MAX_ZOOM_PERCENT,
+                    ),
+                )
+            }
+            val activeTab = restoredTabs.firstOrNull { it.id == persisted.activeTabId } ?: restoredTabs.first()
+            val wrapper = MutableContextWrapper(activityContext)
+            activeTab.contextWrapper = wrapper
+            val probe = WebCapability.probe(wrapper) { configureWebView(it, activeTab) }
+            val probedWebView = probe.webView
+            if (probedWebView == null) {
+                val reason = (probe.availability as? WebCapability.Availability.Unavailable)?.reason
+                    ?: appContext.getString(R.string.browser_unavailable)
+                unavailableReasonInternal = reason
+                initialized = true
+                BrowserSessionHolder.markUnavailable(reason)
+                publishState()
+                return
+            }
+
+            activeTab.webView = probedWebView
+            activeTab.lastActiveAt = System.nanoTime()
+            tabs.addAll(restoredTabs)
+            activeTabIdInternal = activeTab.id
+            initialized = true
+            lastPersistedSession = buildPersistedSession()
+            BrowserSessionHolder.register(this)
+            loadUrlInTab(activeTab, activeTab.url)
+            return
+        }
+
         val wrapper = MutableContextWrapper(activityContext)
         val prefs = dataStore.preferences.value
         val firstTab = ManagedTab(
@@ -308,12 +359,25 @@ class BrowserTabManager(
         tabs.add(firstTab)
         activeTabIdInternal = firstTab.id
         initialized = true
+        lastPersistedSession = PersistedTabSession()
         BrowserSessionHolder.register(this)
         publishState()
     }
 
+    /** 立即将 Chromium 内存中的 Cookie 刷盘，避免覆盖安装或强杀丢登录态。 */
+    fun flushCookies() {
+        runCatching { CookieManager.getInstance().flush() }
+    }
+
+    /** 刷盘 Cookie 并同步持久化当前所有非无痕标签页，供退后台 / 安装更新 / 销毁前调用。 */
+    fun flushSession() {
+        flushCookies()
+        persistTabs(force = true)
+    }
+
     /** 浏览器页离开前台组合时解绑 Activity 引用，防止主题重建/页面切换泄露 Activity，但保留 WebView 存活。 */
     fun detachHost(activityContext: Context) {
+        flushSession()
         if (hostActivityContext === activityContext) {
             hostActivityContext = null
             tabs.forEach { it.contextWrapper?.baseContext = appContext }
@@ -328,6 +392,7 @@ class BrowserTabManager(
     fun onTrimMemory(level: Int) {
         if (level < ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) return
         scope.launch(Dispatchers.Main.immediate) {
+            flushSession()
             val activeId = activeTabIdInternal
             var changed = false
             tabs.forEach { tab ->
@@ -342,6 +407,11 @@ class BrowserTabManager(
 
     /** ViewModel 销毁时彻底释放全部 WebView 与挂起状态。 */
     fun releaseAll() {
+        if (initialized && unavailableReasonInternal == null) {
+            flushSession()
+        } else {
+            flushCookies()
+        }
         BrowserSessionHolder.unregister(this)
         pendingHandoff?.complete(HandoffResult.Unavailable("浏览器已关闭"))
         pendingHandoff = null
@@ -361,6 +431,7 @@ class BrowserTabManager(
         tabs.clear()
         activeTabIdInternal = null
         initialized = false
+        lastPersistedSession = null
         publishState()
     }
 
@@ -390,6 +461,8 @@ class BrowserTabManager(
         target.lastActiveAt = System.nanoTime()
         if (findVisibleInternal) closeFindInPage()
         ensureWebView(target)
+        flushCookies()
+        persistTabs()
         publishState()
     }
 
@@ -452,6 +525,8 @@ class BrowserTabManager(
         tab.url = ""
         tab.favicon = null
         if (findVisibleInternal) closeFindInPage()
+        flushCookies()
+        persistTabs()
         publishState()
     }
 
@@ -470,6 +545,7 @@ class BrowserTabManager(
                 wv.loadUrl(tab.url)
             }
         }
+        persistTabs()
         publishState()
     }
 
@@ -486,6 +562,7 @@ class BrowserTabManager(
             tab.zoomPercent = clamped
             tab.webView?.settings?.textZoom = clamped
         }
+        persistTabs()
         publishState()
     }
 
@@ -519,7 +596,29 @@ class BrowserTabManager(
             cm.removeAllCookies(null)
             cm.flush()
         }
-        dataStore.clearBrowsingData(clearHistory = true, clearDownloads = false)
+        dataStore.clearBrowsingData(clearHistory = true, clearDownloads = false, clearTabs = true)
+        lastPersistedSession = PersistedTabSession()
+        if (initialized && unavailableReasonInternal == null) {
+            if (findVisibleInternal) closeFindInPage()
+            tabs.forEach { tab ->
+                destroyWebView(tab.webView)
+                tab.webView = null
+                tab.savedState = null
+                tab.contextWrapper = null
+            }
+            tabs.clear()
+            val prefs = dataStore.preferences.value
+            val replacement = ManagedTab(
+                id = nextTabId(),
+                owner = TabOwner.USER,
+                desktopMode = prefs.desktopMode,
+                incognito = false,
+                zoomPercent = prefs.zoomPercent,
+            )
+            tabs.add(replacement)
+            activeTabIdInternal = replacement.id
+            ensureWebView(replacement, autoLoadUrl = false)
+        }
         showSnackbar(appContext.getString(R.string.browser_data_cleared))
     }
 
@@ -813,6 +912,7 @@ class BrowserTabManager(
         if (url.isNotBlank()) {
             loadUrlInTab(newTab, url)
         } else {
+            persistTabs()
             publishState()
         }
         return newTab.id
@@ -826,6 +926,7 @@ class BrowserTabManager(
             return false
         }
 
+        flushCookies()
         destroyWebView(target.webView)
         target.webView = null
         target.savedState = null
@@ -852,6 +953,7 @@ class BrowserTabManager(
             ensureWebView(nextTab)
         }
 
+        persistTabs()
         publishState()
         return true
     }
@@ -880,10 +982,11 @@ class BrowserTabManager(
         tab.mainFrameErrorUrl = null
         tab.hasContent = true
         tab.url = url
-        val view = ensureWebView(tab)
+        val view = ensureWebView(tab, autoLoadUrl = false)
         if (view != null) {
             view.loadUrl(url)
         }
+        persistTabs()
         publishState()
     }
 
@@ -892,7 +995,7 @@ class BrowserTabManager(
     /**
      * 确保目标标签拥有存活的 WebView；若超出 LRU 上限（4），先休眠最久未使用的后台标签。
      */
-    private fun ensureWebView(tab: ManagedTab): WebView? {
+    private fun ensureWebView(tab: ManagedTab, autoLoadUrl: Boolean = true): WebView? {
         tab.webView?.let { existing ->
             tab.lastActiveAt = System.nanoTime()
             return existing
@@ -923,11 +1026,24 @@ class BrowserTabManager(
         if (stateToRestore != null) {
             tab.savedState = null
             val restored = created.restoreState(stateToRestore)
-            if (restored == null && tab.hasContent && tab.url.isNotBlank()) {
+            if (autoLoadUrl && restored == null && tab.hasContent && tab.url.isNotBlank()) {
                 created.loadUrl(tab.url)
             }
-        } else if (tab.hasContent && tab.url.isNotBlank()) {
-            created.loadUrl(tab.url)
+        } else if (autoLoadUrl && tab.hasContent && tab.url.isNotBlank()) {
+            val verdict = if (SearchEngine.isSearchUrl(tab.url)) null else UrlGuard.check(tab.url)
+            if (verdict != null && !verdict.allowed) {
+                tab.isLoading = false
+                tab.progress = 0
+                tab.error = BrowserPageError(
+                    errorCode = ERROR_GUARD_BLOCKED,
+                    description = verdict.decision.name,
+                    readableReason = verdict.reason,
+                    failingUrl = tab.url,
+                )
+                tab.mainFrameErrorUrl = tab.url
+            } else {
+                created.loadUrl(tab.url)
+            }
         }
         return created
     }
@@ -1075,22 +1191,28 @@ class BrowserTabManager(
                 } else if (tab.url.isNotBlank()) {
                     tab.title = BrowserNavigationPolicy.displayHost(tab.url)
                 }
-                if (!tab.incognito && tab.hasContent &&
-                    (tab.url.startsWith("http://", ignoreCase = true) ||
-                        tab.url.startsWith("https://", ignoreCase = true))
-                ) {
+                if (!tab.incognito && tab.hasContent && isPersistableUrl(tab.url)) {
                     dataStore.recordHistory(title = tab.title, url = tab.url)
+                    flushCookies()
+                    persistTabs()
                 }
             }
             publishState()
         }
 
         override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
+            val previousUrl = tab.url
             if (!url.startsWith("chrome-error://", ignoreCase = true) && !url.equals("about:blank", ignoreCase = true)) {
                 tab.url = url
             }
             tab.canGoBack = view.canGoBack()
             tab.canGoForward = view.canGoForward()
+            if (!tab.incognito && tab.hasContent && isPersistableUrl(tab.url)) {
+                if (tab.url != previousUrl) {
+                    flushCookies()
+                }
+                persistTabs()
+            }
             publishState()
         }
 
@@ -1158,6 +1280,9 @@ class BrowserTabManager(
         override fun onReceivedTitle(view: WebView, title: String?) {
             if (!title.isNullOrBlank() && !title.startsWith("about:blank")) {
                 tab.title = title
+                if (!tab.incognito && tab.hasContent && isPersistableUrl(tab.url)) {
+                    persistTabs()
+                }
                 publishState()
             }
         }
@@ -1198,6 +1323,7 @@ class BrowserTabManager(
             recentPopupTabId = newTab.id
             transport.webView = newWebView
             resultMsg.sendToTarget()
+            persistTabs()
             publishState()
             return true
         }
@@ -1457,7 +1583,75 @@ class BrowserTabManager(
         )
     }
 
-    private fun nextTabId(): String = "tab-${tabCounter.incrementAndGet()}"
+    private fun persistTabs(force: Boolean = false) {
+        if (!initialized || unavailableReasonInternal != null) return
+        val session = buildPersistedSession()
+        if (!force && session == lastPersistedSession) return
+        dataStore.saveTabs(session)
+        lastPersistedSession = session
+    }
+
+    private fun buildPersistedSession(): PersistedTabSession {
+        val persistedTabs: List<PersistedTab>
+        val activeId: String?
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            persistedTabs = tabs.mapNotNull { tab ->
+                if (tab.incognito || !tab.hasContent || !isPersistableUrl(tab.url)) {
+                    return@mapNotNull null
+                }
+                PersistedTab(
+                    id = tab.id,
+                    url = tab.url.trim(),
+                    title = tab.title.trim(),
+                    desktopMode = tab.desktopMode,
+                    zoomPercent = tab.zoomPercent,
+                )
+            }
+            activeId = activeTabIdInternal
+        } else {
+            val snap = _state.value
+            persistedTabs = snap.tabs.mapNotNull { tab ->
+                if (tab.incognito || !tab.hasContent || !isPersistableUrl(tab.url)) {
+                    return@mapNotNull null
+                }
+                PersistedTab(
+                    id = tab.id,
+                    url = tab.url.trim(),
+                    title = tab.title.trim(),
+                    desktopMode = tab.desktopMode,
+                    zoomPercent = tab.zoomPercent,
+                )
+            }
+            activeId = snap.activeTabId
+        }
+        val resolvedActive = activeId?.takeIf { id -> persistedTabs.any { it.id == id } }
+        return PersistedTabSession(tabs = persistedTabs, activeTabId = resolvedActive)
+    }
+
+    private fun isPersistableUrl(url: String): Boolean {
+        val trimmed = url.trim()
+        return (trimmed.startsWith("http://", ignoreCase = true) && trimmed.length > "http://".length) ||
+            (trimmed.startsWith("https://", ignoreCase = true) && trimmed.length > "https://".length)
+    }
+
+    private fun syncTabCounter(restoredIds: Collection<String>) {
+        var maxNum = tabCounter.get()
+        for (id in restoredIds) {
+            val num = id.removePrefix("tab-").toIntOrNull()
+            if (num != null && num > maxNum) {
+                maxNum = num
+            }
+        }
+        tabCounter.set(maxNum)
+    }
+
+    private fun nextTabId(): String {
+        var candidate: String
+        do {
+            candidate = "tab-${tabCounter.incrementAndGet()}"
+        } while (tabs.any { it.id == candidate })
+        return candidate
+    }
 
     companion object {
         const val MAX_TABS = 10

@@ -123,4 +123,30 @@
     <string name="carplay_panel_about_eyebrow">LIGHTWEIGHT BOUNDARIES</string>
     <string name="carplay_panel_about_title">Lightweight Edition Scope</string>
     <string name="carplay_about_body">Vian Lightweight CarPlay integrates DiPlay (com.shihab.diplay) as the primary external receiver and supports AutoKit or custom packages. To keep Vian lean and compliant, no GPL protocol stack, MFi private keys, or third-party APK installers are bundled. Install DiPlay or your dongle app on the head unit, then launch here or say “Open CarPlay” via MOSS-Live; return via the receiver or say “Return to Vian”.</string>
+
+    <!-- Data durability & encrypted backup -->
+    <string name="settings_panel_backup_eyebrow">DATA &amp; ENCRYPTED BACKUP</string>
+    <string name="settings_panel_backup_title">Persistence &amp; Encrypted Backup</string>
+    <string name="backup_note_persistence">In-place updates with the same package and signing key automatically preserve models, API keys, and browser sessions. Before switching vehicles or reinstalling, export or restore a passphrase-encrypted .vianbackup file.</string>
+    <string name="backup_action_export">Export encrypted backup</string>
+    <string name="backup_action_import">Restore from backup</string>
+    <string name="backup_status_busy">Processing encrypted backup…</string>
+    <string name="backup_dialog_export_title">Set Backup Passphrase</string>
+    <string name="backup_dialog_export_hint">Encrypts LLM configs, keys, MOSS-Live, MCP, Car Control, CarPlay, and browser bookmarks with AES-256-GCM. Remember your passphrase—it cannot be recovered.</string>
+    <string name="backup_dialog_import_title">Enter Backup Passphrase</string>
+    <string name="backup_dialog_import_hint">Enter the passphrase used to encrypt the .vianbackup file to verify and restore all configurations.</string>
+    <string name="backup_dialog_passphrase_label">Passphrase</string>
+    <string name="backup_dialog_passphrase_confirm_label">Confirm passphrase</string>
+    <string name="backup_dialog_err_too_short">Passphrase must be at least 4 characters</string>
+    <string name="backup_dialog_err_mismatch">Passphrases do not match</string>
+    <string name="backup_dialog_export_confirm">Choose save location</string>
+    <string name="backup_dialog_import_confirm">Choose backup file</string>
+    <string name="backup_status_export_done">Encrypted backup exported. Keep your passphrase safe.</string>
+    <string name="backup_status_export_failed">Backup export failed: %1$s</string>
+    <string name="backup_status_import_done">Restored %1$d configuration sections (LLM, MOSS, MCP, Car Control, CarPlay, etc.)</string>
+    <string name="backup_status_wrong_passphrase">Incorrect backup passphrase. Please try again.</string>
+    <string name="backup_status_corrupt_file">Backup file is corrupted or invalid.</string>
+    <string name="backup_status_unsupported_version">Backup version is newer than this app. Please update Vian first.</string>
+    <string name="backup_status_empty_passphrase">Passphrase cannot be empty.</string>
+    <string name="backup_status_io_failed">Failed to read backup file: %1$s</string>
 </resources>

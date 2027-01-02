@@ -2,6 +2,7 @@ package com.vian.agent.data.store
 
 import android.content.Context
 import androidx.datastore.core.DataStore
+import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
@@ -17,17 +18,27 @@ import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 
-private val Context.mossSettingsDataStore: DataStore<Preferences> by preferencesDataStore(name = "moss_live_prefs")
+private val Context.mossSettingsDataStore: DataStore<Preferences> by preferencesDataStore(
+    name = "moss_live_prefs",
+    corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
+)
 
-/** MOSS-Live 语音配置快照（`toString` 隐去 API Key）。 */
+/**
+ * MOSS-Live 语音配置快照（`toString` 隐去 API Key）。
+ *
+ * [loaded] 为 `false` 表示磁盘首帧尚未加载完毕，界面表单不得在此前用空草稿覆盖已保存的密钥。
+ */
 data class MossSettingsSnapshot(
     val config: MossLiveConfig = MossLiveConfig(),
+    val loaded: Boolean = false,
 )
 
 /**
@@ -42,16 +53,21 @@ class MossSettingsStore(context: Context) {
     private val appContext = context.applicationContext
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    val settings: StateFlow<MossSettingsSnapshot> = appContext.mossSettingsDataStore.data
+    private val snapshots: Flow<MossSettingsSnapshot> = appContext.mossSettingsDataStore.data
         .catch { error ->
             if (error is IOException) emit(emptyPreferences()) else throw error
         }
         .map { prefs -> decodeSnapshot(prefs) }
+
+    val settings: StateFlow<MossSettingsSnapshot> = snapshots
         .stateIn(
             scope = scope,
             started = SharingStarted.Eagerly,
-            initialValue = MossSettingsSnapshot(),
+            initialValue = MossSettingsSnapshot(loaded = false),
         )
+
+    /** 直接从 DataStore 读取最新已加载快照（避免冷启动首帧未完成时读到空初始值）。 */
+    suspend fun current(): MossSettingsSnapshot = snapshots.first()
 
     suspend fun saveConfig(config: MossLiveConfig) {
         appContext.mossSettingsDataStore.edit { prefs ->
@@ -175,7 +191,7 @@ class MossSettingsStore(context: Context) {
             timeZone = prefs[KEY_TIME_ZONE]?.takeIf { it.isNotBlank() }
                 ?: MossLiveConfig.DEFAULT_TIME_ZONE,
         )
-        return MossSettingsSnapshot(config = config)
+        return MossSettingsSnapshot(config = config, loaded = true)
     }
 
     private companion object {

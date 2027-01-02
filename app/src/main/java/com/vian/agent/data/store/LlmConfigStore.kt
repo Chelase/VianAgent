@@ -2,12 +2,16 @@ package com.vian.agent.data.store
 
 import android.content.Context
 import androidx.datastore.core.DataStore
+import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.vian.agent.core.llm.LlmConfig
 import com.vian.agent.core.llm.LlmConfigSource
+import java.io.IOException
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.first
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
@@ -15,7 +19,10 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 
-private val Context.llmConfigStore: DataStore<Preferences> by preferencesDataStore(name = "llm_config")
+private val Context.llmConfigStore: DataStore<Preferences> by preferencesDataStore(
+    name = "llm_config",
+    corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
+)
 
 /**
  * 模型服务配置的持久化。
@@ -24,11 +31,17 @@ private val Context.llmConfigStore: DataStore<Preferences> by preferencesDataSto
  * 只允许出现在这一份私有存储与请求头里，日志与异常信息一律走 [LlmConfig.describe] 的掩码形式。
  */
 class LlmConfigStore(
-    private val context: Context,
+    context: Context,
 ) : LlmConfigSource {
 
+    private val appContext = context.applicationContext
+
     override suspend fun current(): LlmConfig? {
-        val prefs = context.llmConfigStore.data.first()
+        val prefs = appContext.llmConfigStore.data
+            .catch { error ->
+                if (error is IOException) emit(emptyPreferences()) else throw error
+            }
+            .first()
         val baseUrl = prefs[KEY_BASE_URL] ?: return null
         val model = prefs[KEY_MODEL] ?: return null
         return LlmConfig(
@@ -40,7 +53,7 @@ class LlmConfigStore(
     }
 
     suspend fun save(config: LlmConfig) {
-        context.llmConfigStore.edit { prefs ->
+        appContext.llmConfigStore.edit { prefs ->
             prefs[KEY_BASE_URL] = config.baseUrl
             prefs[KEY_MODEL] = config.model
             prefs[KEY_API_KEY] = config.apiKey
@@ -49,7 +62,7 @@ class LlmConfigStore(
     }
 
     suspend fun clear() {
-        context.llmConfigStore.edit { it.clear() }
+        appContext.llmConfigStore.edit { it.clear() }
     }
 
     private fun encodeHeaders(headers: Map<String, String>): String =

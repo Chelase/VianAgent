@@ -8,6 +8,7 @@ import com.vian.agent.core.carplay.CarPlayUiSnapshot
 import com.vian.agent.core.control.BootstrapResult
 import com.vian.agent.core.control.ControlBackendMode
 import com.vian.agent.core.control.ControlBackendStatus
+import com.vian.agent.core.control.LocalAdbClient
 import com.vian.agent.core.llm.LlmProvider
 import com.vian.agent.core.moss.MossLiveConfig
 import com.vian.agent.core.moss.MossLiveSession
@@ -22,6 +23,7 @@ import com.vian.agent.core.tools.skydive.CarAppLaunchTool
 import com.vian.agent.core.tools.skydive.CarMediaControlTool
 import com.vian.agent.core.tools.skydive.CarSkydiveDoTool
 import com.vian.agent.core.tools.skydive.CarSkydiveInspectTool
+import com.vian.agent.data.store.CarControlSettingsStore
 import com.vian.agent.data.store.CarPlaySettingsSnapshot
 import com.vian.agent.data.store.CarPlaySettingsStore
 import com.vian.agent.data.store.MossSettingsStore
@@ -38,10 +40,15 @@ import com.vian.agent.system.moss.PcmAudioPlayer
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -127,6 +134,18 @@ class VianLiveHub private constructor(context: Context) {
 
     val carPlaySettingsStore: CarPlaySettingsStore = CarPlaySettingsStore(appContext)
 
+    val carControlSettingsStore: CarControlSettingsStore = CarControlSettingsStore(appContext)
+
+    val adbEndpoint: StateFlow<Pair<String, Int>> = carControlSettingsStore.settings
+        .map { it.adbHost to it.adbPort }
+        .stateIn(
+            scope = scope,
+            started = SharingStarted.Eagerly,
+            initialValue = LocalAdbClient.DEFAULT_HOST to LocalAdbClient.DEFAULT_PORT,
+        )
+
+    private val adbEndpointInitJob: Job
+
     val carPlayReader: CarPlayEnvironmentReader = CarPlayEnvironmentReader(appContext)
 
     val diPlayEmbedMapClient: DiPlayEmbedMapClient = DiPlayEmbedMapClient(appContext)
@@ -164,6 +183,10 @@ class VianLiveHub private constructor(context: Context) {
 
     init {
         sessionRef = mossSession
+        adbEndpointInitJob = scope.launch(Dispatchers.IO) {
+            val saved = carControlSettingsStore.current()
+            carControlBackend.adbBackend.updateEndpoint(saved.adbHost, saved.adbPort)
+        }
         observeSkydiveMilestonesForMoss()
         observeCarPlayState()
     }
@@ -208,20 +231,37 @@ class VianLiveHub private constructor(context: Context) {
     }
 
     suspend fun updateAdbEndpoint(host: String, port: Int): ControlBackendStatus {
-        carControlBackend.adbBackend.updateEndpoint(host, port)
+        adbEndpointInitJob.join()
+        val cleanHost = host.trim().ifEmpty { LocalAdbClient.DEFAULT_HOST }
+        val validPort = port.coerceIn(1, 65535)
+        withContext(NonCancellable + Dispatchers.IO) {
+            carControlSettingsStore.saveAdbEndpoint(cleanHost, validPort)
+        }
+        carControlBackend.adbBackend.updateEndpoint(cleanHost, validPort)
         return refreshControlStatus()
     }
 
     suspend fun refreshControlStatus(): ControlBackendStatus {
+        adbEndpointInitJob.join()
         val status = carControlBackend.status()
         _controlStatus.value = status
         return status
     }
 
     suspend fun bootstrapCarControl(): BootstrapResult {
+        adbEndpointInitJob.join()
         val result = carControlBackend.bootstrap()
         refreshControlStatus()
         return result
+    }
+
+    /** 恢复配置备份后调用：将最新持久化 ADB 端点与 CarPlay 偏好同步到运行时。 */
+    suspend fun reloadFromStores() {
+        adbEndpointInitJob.join()
+        val savedControl = carControlSettingsStore.current()
+        carControlBackend.adbBackend.updateEndpoint(savedControl.adbHost, savedControl.adbPort)
+        refreshCarPlaySnapshot()
+        refreshControlStatus()
     }
 
     /** 重新探测硬件能力、已知与自定义 CarPlay 接收端状态，并同步 DiPlay 被动状态监听。 */
@@ -284,11 +324,34 @@ class VianLiveHub private constructor(context: Context) {
         return refreshCarPlaySnapshot()
     }
 
+    /** 进程级持久化保存 MOSS-Live 配置：不受设置页 Composable 销毁或切页取消影响。 */
+    fun saveMossConfigDurable(config: MossLiveConfig): Job = scope.launch(Dispatchers.IO) {
+        mossSettingsStore.saveConfig(config)
+    }
+
+    /** 先确保配置落盘，再以该配置直接启动 MOSS-Live 会话（避免 StateFlow 尚未刷新读到旧值）。 */
+    suspend fun saveMossConfigAndStart(config: MossLiveConfig) {
+        withContext(NonCancellable + Dispatchers.IO) {
+            mossSettingsStore.saveConfig(config)
+        }
+        startMossLive(overrideConfig = config)
+    }
+
     /** 按最新持久化配置（或指定覆盖配置）启动 MOSS-Live 实时语音会话。 */
     fun startMossLive(overrideConfig: MossLiveConfig? = null) {
-        val raw = overrideConfig ?: mossSettingsStore.settings.value.config
-        val effective = applyCarDefaults(raw)
-        mossSession.connect(effective)
+        if (overrideConfig != null) {
+            mossSession.connect(applyCarDefaults(overrideConfig))
+            return
+        }
+        val snap = mossSettingsStore.settings.value
+        if (snap.loaded) {
+            mossSession.connect(applyCarDefaults(snap.config))
+        } else {
+            scope.launch(Dispatchers.IO) {
+                val latest = mossSettingsStore.current().config
+                mossSession.connect(applyCarDefaults(latest))
+            }
+        }
     }
 
     /** 异步优雅挂断当前 MOSS-Live 实时语音会话。 */

@@ -79,13 +79,17 @@ fun MossLiveForm(
     onFetchVoices: (apiKey: String, voicesUrl: String) -> Unit,
     onStartTestSession: () -> Unit,
     onStopSession: () -> Unit,
+    onSaveAndStartTestSession: ((MossLiveConfig) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
     val extended = VianTheme
     val stored = settings.config
+    val storeLoaded = settings.loaded
 
+    var hydratedFromStore by remember { mutableStateOf(storeLoaded) }
     var draftEdited by remember { mutableStateOf(false) }
+    var apiKeyEdited by remember { mutableStateOf(false) }
     var submitted by remember { mutableStateOf(false) }
     var showApiKey by remember { mutableStateOf(false) }
     var voiceFilter by remember { mutableStateOf("") }
@@ -113,6 +117,7 @@ fun MossLiveForm(
     val draftConfig = remember(
         stored,
         apiKey,
+        apiKeyEdited,
         endpointUrl,
         voicesUrl,
         voiceId,
@@ -132,8 +137,13 @@ fun MossLiveForm(
         personaPrompt,
         instructions,
     ) {
+        val effectiveApiKey = if (!apiKeyEdited && apiKey.isBlank() && stored.apiKey.isNotBlank()) {
+            stored.apiKey
+        } else {
+            apiKey.trim()
+        }
         stored.copy(
-            apiKey = apiKey.trim(),
+            apiKey = effectiveApiKey,
             endpointUrl = endpointUrl.trim().ifEmpty { MossLiveConfig.DEFAULT_ENDPOINT_URL },
             voicesUrl = voicesUrl.trim().ifEmpty { MossLiveConfig.DEFAULT_VOICES_URL },
             voiceId = voiceId.trim(),
@@ -156,9 +166,15 @@ fun MossLiveForm(
     }
 
     val matchesStored = draftConfig == stored
-    LaunchedEffect(stored, matchesStored) {
+    LaunchedEffect(storeLoaded, stored, matchesStored) {
+        if (!storeLoaded) return@LaunchedEffect
+        val firstHydration = !hydratedFromStore
+        if (firstHydration) {
+            hydratedFromStore = true
+        }
         if (matchesStored) {
             draftEdited = false
+            apiKeyEdited = false
         }
         if (!draftEdited) {
             apiKey = stored.apiKey
@@ -180,12 +196,30 @@ fun MossLiveForm(
             personaName = stored.personaName
             personaPrompt = stored.personaPrompt
             instructions = stored.instructions
+        } else if (!apiKeyEdited && apiKey.isBlank() && stored.apiKey.isNotBlank()) {
+            // 防止首帧 DataStore 尚未完成加载时用户先改了其他开关，导致既有 API Key 被空字符串覆盖。
+            apiKey = stored.apiKey
         }
     }
 
     fun markEdited() {
         draftEdited = true
         submitted = false
+    }
+
+    fun startTestSessionWithSave() {
+        showApiKey = false
+        if (!matchesStored) {
+            submitted = true
+        }
+        if (onSaveAndStartTestSession != null) {
+            onSaveAndStartTestSession(draftConfig)
+        } else {
+            if (!matchesStored) {
+                onSaveConfig(draftConfig)
+            }
+            onStartTestSession()
+        }
     }
 
     val mergedVoices = remember(voices, voiceFilter, voiceId, voiceName) {
@@ -243,14 +277,12 @@ fun MossLiveForm(
                         mossState = mossState,
                         size = 84.dp,
                         configured = draftConfig.isConfigured,
-                        onClick = if (draftConfig.isConfigured) {
+                        onClick = if (storeLoaded && draftConfig.isConfigured) {
                             {
                                 if (mossState.isSessionActive) {
                                     onStopSession()
                                 } else {
-                                    showApiKey = false
-                                    if (!matchesStored) onSaveConfig(draftConfig)
-                                    onStartTestSession()
+                                    startTestSessionWithSave()
                                 }
                             }
                         } else {
@@ -293,12 +325,8 @@ fun MossLiveForm(
                         CockpitActionButton(
                             text = "启动测试",
                             style = CockpitButtonStyle.PRIMARY,
-                            onClick = {
-                                showApiKey = false
-                                if (!matchesStored) onSaveConfig(draftConfig)
-                                onStartTestSession()
-                            },
-                            enabled = draftConfig.isConfigured,
+                            onClick = { startTestSessionWithSave() },
+                            enabled = storeLoaded && draftConfig.isConfigured,
                         )
                     }
                 }
@@ -319,6 +347,7 @@ fun MossLiveForm(
                     value = apiKey,
                     onValueChange = {
                         apiKey = it
+                        apiKeyEdited = true
                         markEdited()
                     },
                     keyboardType = KeyboardType.Password,
@@ -336,6 +365,7 @@ fun MossLiveForm(
                                 TextButton(
                                     onClick = {
                                         apiKey = ""
+                                        apiKeyEdited = true
                                         showApiKey = false
                                         markEdited()
                                     },
@@ -772,7 +802,7 @@ fun MossLiveForm(
                             submitted = true
                             onSaveConfig(draftConfig)
                         },
-                        enabled = !matchesStored,
+                        enabled = storeLoaded && !matchesStored,
                     )
 
                     if (mossState.isSessionActive) {
@@ -785,22 +815,18 @@ fun MossLiveForm(
                         CockpitActionButton(
                             text = "启动 MOSS-Live 测试",
                             style = CockpitButtonStyle.SECONDARY,
-                            onClick = {
-                                showApiKey = false
-                                if (!matchesStored) {
-                                    onSaveConfig(draftConfig)
-                                }
-                                onStartTestSession()
-                            },
-                            enabled = draftConfig.isConfigured,
+                            onClick = { startTestSessionWithSave() },
+                            enabled = storeLoaded && draftConfig.isConfigured,
                         )
                     }
                 }
 
-                if (submitted && matchesStored) {
+                if (!storeLoaded) {
+                    Note("正在读取本机 MOSS-Live 配置，加载完成后可保存或测试。")
+                } else if (submitted && matchesStored) {
                     VianStatusBadge(text = "MOSS-Live 配置已保存", tone = VianStatusTone.SUCCESS)
                 }
-                if (!draftConfig.isConfigured) {
+                if (storeLoaded && !draftConfig.isConfigured) {
                     Note("请先填写有效的 MOSS API Key 与服务地址后即可启动实时语音测试。")
                 }
             }

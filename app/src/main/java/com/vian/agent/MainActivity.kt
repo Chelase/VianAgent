@@ -36,11 +36,13 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
+import com.vian.agent.core.backup.BackupFailureReason
 import com.vian.agent.core.carplay.CarPlayLaunchFailure
 import com.vian.agent.core.carplay.CarPlayLaunchOutcome
 import com.vian.agent.core.carplay.CarPlayUiSnapshot
 import com.vian.agent.core.control.ControlBackendStatus
 import com.vian.agent.core.llm.LlmConfig
+import com.vian.agent.core.moss.MossLiveConfig
 import com.vian.agent.core.moss.MossLiveUiState
 import com.vian.agent.core.moss.MossTranscriptRole
 import com.vian.agent.core.moss.MossVoiceItem
@@ -50,6 +52,7 @@ import com.vian.agent.core.tools.mcp.McpServerConfig
 import com.vian.agent.core.update.InstallGate
 import com.vian.agent.core.update.InstallGates
 import com.vian.agent.core.update.UpdateOutcome
+import com.vian.agent.data.store.BrowserDataStore
 import com.vian.agent.data.store.MossSettingsSnapshot
 import com.vian.agent.data.store.ThemeStore
 import com.vian.agent.i18n.AppLocaleController
@@ -63,6 +66,8 @@ import com.vian.agent.system.CarUxRestrictionsReader
 import com.vian.agent.system.DriveRestriction
 import com.vian.agent.system.DriveUxDiagnostics
 import com.vian.agent.system.SystemInfoProvider
+import com.vian.agent.system.backup.BackupImportOutcome
+import com.vian.agent.system.backup.VianConfigBackupManager
 import com.vian.agent.system.capture.ScreenCapture
 import com.vian.agent.system.moss.MossVoiceCatalogResult
 import com.vian.agent.system.update.ApkInstaller
@@ -138,6 +143,7 @@ class MainActivity : ComponentActivity() {
                         recreate()
                     }
                 },
+                onRecreateForTheme = { if (!isFinishing && !isDestroyed) recreate() },
                 onCapture = {
                     val result = ScreenCapture(this@MainActivity).capture()
                     val message = result.fold(
@@ -153,6 +159,16 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         lifecycleScope.launch { (application as VianAgentApplication).updates.onForeground() }
+    }
+
+    override fun onPause() {
+        if (::browserViewModel.isInitialized) browserViewModel.flushSession()
+        super.onPause()
+    }
+
+    override fun onStop() {
+        if (::browserViewModel.isInitialized) browserViewModel.flushSession()
+        super.onStop()
     }
 
     override fun onTrimMemory(level: Int) {
@@ -183,6 +199,7 @@ private fun VianAgentApp(
     onLanguageToggle: () -> Unit,
     darkTheme: Boolean,
     onToggleTheme: () -> Unit,
+    onRecreateForTheme: () -> Unit,
     onCapture: () -> Unit,
 ) {
     VianAgentTheme(darkTheme = darkTheme) {
@@ -225,7 +242,8 @@ private fun VianAgentApp(
         val systemInfo = remember { systemInfoProvider.collect() }
         val context = LocalContext.current
         val lifecycleOwner = LocalLifecycleOwner.current
-        val updates = (context.applicationContext as VianAgentApplication).updates
+        val app = context.applicationContext as VianAgentApplication
+        val updates = app.updates
         val updateState by updates.state.collectAsStateWithLifecycle()
         val appScope = rememberCoroutineScope()
         val runtime = remember(vehicle) { AgentRuntime(context, vehicle.reader, vehicle.allowlist) }
@@ -238,6 +256,7 @@ private fun VianAgentApp(
         val carPlaySnapshot by liveHub.carPlaySnapshot.collectAsStateWithLifecycle()
         var requestedSettingsSection by rememberSaveable { mutableStateOf<String?>(null) }
         var pendingMossStart by remember { mutableStateOf(false) }
+        var pendingMossConfig by remember { mutableStateOf<MossLiveConfig?>(null) }
         var hasMicPermission by remember {
             mutableStateOf(
                 ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
@@ -268,10 +287,16 @@ private fun VianAgentApp(
             ActivityResultContracts.RequestPermission(),
         ) { granted ->
             hasMicPermission = granted
+            val configToStart = pendingMossConfig
+            pendingMossConfig = null
             if (granted && pendingMossStart) {
                 pendingMossStart = false
                 ensureLiveServiceRunning()
-                liveHub.startMossLive()
+                if (configToStart != null) {
+                    app.appScope.launch { liveHub.saveMossConfigAndStart(configToStart) }
+                } else {
+                    liveHub.startMossLive()
+                }
             } else {
                 pendingMossStart = false
             }
@@ -340,6 +365,28 @@ private fun VianAgentApp(
                 pendingMossStart = true
                 permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
             } else {
+                Toast.makeText(
+                    context,
+                    context.getString(R.string.moss_live_permission_needed),
+                    Toast.LENGTH_LONG,
+                ).show()
+            }
+        }
+
+        fun saveAndStartMossSession(config: MossLiveConfig) {
+            val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
+                PackageManager.PERMISSION_GRANTED
+            hasMicPermission = granted
+            if (granted) {
+                ensureLiveServiceRunning()
+                app.appScope.launch { liveHub.saveMossConfigAndStart(config) }
+            } else if (!driveRestricted) {
+                liveHub.saveMossConfigDurable(config)
+                pendingMossConfig = config
+                pendingMossStart = true
+                permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+            } else {
+                liveHub.saveMossConfigDurable(config)
                 Toast.makeText(
                     context,
                     context.getString(R.string.moss_live_permission_needed),
@@ -581,9 +628,13 @@ private fun VianAgentApp(
                                     requestedSection = requestedSettingsSection,
                                     onRequestedSectionConsumed = { requestedSettingsSection = null },
                                     onStartMossLive = ::startMossLiveWithPermission,
+                                    onSaveAndStartMossSession = ::saveAndStartMossSession,
                                     onEnsureLiveService = ::ensureLiveServiceRunning,
+                                    onBeforeInstall = { browserViewModel.flushSession() },
+                                    browserDataStore = browserViewModel.dataStore,
                                     darkTheme = darkTheme,
                                     onToggleTheme = onToggleTheme,
+                                    onRecreateForTheme = onRecreateForTheme,
                                     languageSwitchable = languageSwitchable,
                                     onLanguageToggle = onLanguageToggle,
                                     onOpenEngineer = { if (!driveRestricted) destination = Destination.Engineer },
@@ -807,9 +858,13 @@ private fun SettingsHost(
     requestedSection: String?,
     onRequestedSectionConsumed: () -> Unit,
     onStartMossLive: () -> Unit,
+    onSaveAndStartMossSession: (MossLiveConfig) -> Unit,
     onEnsureLiveService: () -> Unit,
+    onBeforeInstall: () -> Unit,
+    browserDataStore: BrowserDataStore,
     darkTheme: Boolean,
     onToggleTheme: () -> Unit,
+    onRecreateForTheme: () -> Unit,
     languageSwitchable: Boolean,
     onLanguageToggle: () -> Unit,
     onOpenEngineer: () -> Unit,
@@ -819,13 +874,18 @@ private fun SettingsHost(
     var mossVoices by remember { mutableStateOf<List<MossVoiceItem>>(kCuratedMossVoices) }
     var mossLoadingVoices by remember { mutableStateOf(false) }
     var mossVoicesError by remember { mutableStateOf<String?>(null) }
+    var backupBusy by remember { mutableStateOf(false) }
+    var backupStatusMessage by remember { mutableStateOf<String?>(null) }
+    var backupStatusIsError by remember { mutableStateOf(false) }
+    var pendingExportPassphrase by remember { mutableStateOf<String?>(null) }
+    var pendingImportPassphrase by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    val app = context.applicationContext as VianAgentApplication
+    val adbEndpoint by liveHub.adbEndpoint.collectAsStateWithLifecycle()
     var canDrawOverlay by remember {
         mutableStateOf(runCatching { Settings.canDrawOverlays(context) }.getOrDefault(false))
     }
-    var adbHost by remember { mutableStateOf(liveHub.carControlBackend.adbBackend.host) }
-    var adbPort by remember { mutableStateOf(liveHub.carControlBackend.adbBackend.port) }
     val appVersion = updates.version
     val updateState by updates.state.collectAsStateWithLifecycle()
     var downloading by remember { mutableStateOf<UpdateOutcome.Available?>(null) }
@@ -837,6 +897,109 @@ private fun SettingsHost(
     var installMessageRes by remember { mutableStateOf<Int?>(null) }
     val lifecycleOwner = LocalLifecycleOwner.current
     fun canInstallNow() = lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) && stillParked()
+
+    val exportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument(VianConfigBackupManager.MIME_TYPE),
+    ) { uri ->
+        val pass = pendingExportPassphrase
+        pendingExportPassphrase = null
+        if (uri == null || pass.isNullOrEmpty()) return@rememberLauncherForActivityResult
+        backupBusy = true
+        backupStatusMessage = null
+        app.appScope.launch {
+            val result = app.configBackup.exportEncrypted(pass, browserDataStore).fold(
+                onSuccess = { bytes -> app.configBackup.writeToUri(uri, bytes) },
+                onFailure = { err -> Result.failure(err) },
+            )
+            withContext(Dispatchers.Main) {
+                backupBusy = false
+                result.fold(
+                    onSuccess = {
+                        backupStatusIsError = false
+                        backupStatusMessage = context.getString(R.string.backup_status_export_done)
+                    },
+                    onFailure = { err ->
+                        backupStatusIsError = true
+                        backupStatusMessage = context.getString(
+                            R.string.backup_status_export_failed,
+                            err.message ?: err.javaClass.simpleName,
+                        )
+                    },
+                )
+            }
+        }
+    }
+
+    val importLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        val pass = pendingImportPassphrase
+        pendingImportPassphrase = null
+        if (uri == null || pass.isNullOrEmpty()) return@rememberLauncherForActivityResult
+        backupBusy = true
+        backupStatusMessage = null
+        app.appScope.launch {
+            val readResult = app.configBackup.readFromUri(uri)
+            val readBytes = readResult.getOrNull()
+            if (readBytes == null) {
+                val err = readResult.exceptionOrNull()
+                withContext(Dispatchers.Main) {
+                    backupBusy = false
+                    backupStatusIsError = true
+                    backupStatusMessage = context.getString(
+                        R.string.backup_status_io_failed,
+                        err?.message ?: err?.javaClass?.simpleName ?: "IO",
+                    )
+                }
+                return@launch
+            }
+            when (val outcome = app.configBackup.importEncrypted(readBytes, pass, browserDataStore)) {
+                is BackupImportOutcome.Success -> {
+                    runtime.refresh()
+                    val updatedLlm = runtime.llmConfig()
+                    val updatedServers = runtime.mcpServers()
+                    liveHub.reloadFromStores()
+                    withContext(Dispatchers.Main) {
+                        current = updatedLlm
+                        servers = updatedServers
+                        draft.baseUrl = ""
+                        draft.model = ""
+                        draft.apiKey = ""
+                        draft.mcpName = ""
+                        draft.mcpUrl = ""
+                        draft.modelDraftEdited = false
+                        backupBusy = false
+                        backupStatusIsError = false
+                        backupStatusMessage = context.getString(
+                            R.string.backup_status_import_done,
+                            outcome.summary.totalSectionsRestored,
+                        )
+                        if (outcome.summary.themeChanged) {
+                            onRecreateForTheme()
+                        }
+                    }
+                }
+                is BackupImportOutcome.Failure -> {
+                    val msg = when (outcome.reason) {
+                        BackupFailureReason.WRONG_PASSPHRASE ->
+                            context.getString(R.string.backup_status_wrong_passphrase)
+                        BackupFailureReason.CORRUPT_FILE ->
+                            context.getString(R.string.backup_status_corrupt_file)
+                        BackupFailureReason.UNSUPPORTED_VERSION ->
+                            context.getString(R.string.backup_status_unsupported_version)
+                        BackupFailureReason.EMPTY_PASSPHRASE ->
+                            context.getString(R.string.backup_status_empty_passphrase)
+                    }
+                    withContext(Dispatchers.Main) {
+                        backupBusy = false
+                        backupStatusIsError = true
+                        backupStatusMessage = msg
+                    }
+                }
+            }
+        }
+    }
+
     DisposableEffect(lifecycleOwner) {
         // 从系统授权页（安装/悬浮窗/无障碍）回来时重探一次，否则状态会一直停在旧值
         val observer = LifecycleEventObserver { _, event ->
@@ -854,8 +1017,6 @@ private fun SettingsHost(
         current = runtime.llmConfig()
         servers = runtime.mcpServers()
         liveHub.refreshControlStatus()
-        adbHost = liveHub.carControlBackend.adbBackend.host
-        adbPort = liveHub.carControlBackend.adbBackend.port
     }
 
     SettingsScreen(
@@ -898,7 +1059,10 @@ private fun SettingsHost(
                         when {
                             !canInstallNow() -> R.string.update_requires_parked
                             updates.state.value.outcome != offer || installGate != InstallGate.READY -> null
-                            outcome.file?.let { installer.launchInstall(it) } == true -> R.string.update_result_installed
+                            outcome.file?.let { file ->
+                                onBeforeInstall()
+                                installer.launchInstall(file)
+                            } == true -> R.string.update_result_installed
                             else -> R.string.update_gate_no_installer
                         }
                     }
@@ -916,23 +1080,26 @@ private fun SettingsHost(
         onLanguageToggle = onLanguageToggle,
         onOpenEngineer = onOpenEngineer,
         onSaveModel = { baseUrl, model, apiKey ->
-            scope.launch {
+            app.appScope.launch {
                 runtime.saveLlmConfig(baseUrl, model, apiKey)
-                current = runtime.llmConfig()
+                val updated = runtime.llmConfig()
+                withContext(Dispatchers.Main) { current = updated }
             }
         },
         onSaveMcp = { name, url ->
-            scope.launch {
+            app.appScope.launch {
                 runtime.saveMcpServer(name, url)
                 runtime.refresh()
-                servers = runtime.mcpServers()
+                val updated = runtime.mcpServers()
+                withContext(Dispatchers.Main) { servers = updated }
             }
         },
         onDeleteMcp = { name ->
-            scope.launch {
+            app.appScope.launch {
                 runtime.deleteMcpServer(name)
                 runtime.refresh()
-                servers = runtime.mcpServers()
+                val updated = runtime.mcpServers()
+                withContext(Dispatchers.Main) { servers = updated }
             }
         },
         requestedSection = requestedSection,
@@ -942,9 +1109,8 @@ private fun SettingsHost(
         mossVoices = mossVoices,
         mossLoadingVoices = mossLoadingVoices,
         mossVoicesError = mossVoicesError,
-        onSaveMossConfig = { config ->
-            scope.launch { liveHub.mossSettingsStore.saveConfig(config) }
-        },
+        onSaveMossConfig = { config -> liveHub.saveMossConfigDurable(config) },
+        onSaveAndStartMossSession = onSaveAndStartMossSession,
         onFetchMossVoices = { apiKey, voicesUrl ->
             if (!mossLoadingVoices) {
                 mossLoadingVoices = true
@@ -968,8 +1134,8 @@ private fun SettingsHost(
         controlStatus = controlStatus,
         canDrawOverlay = canDrawOverlay,
         skydiveHudState = skydiveHudState,
-        adbHost = adbHost,
-        adbPort = adbPort,
+        adbHost = adbEndpoint.first,
+        adbPort = adbEndpoint.second,
         visionFallback = visionFallback,
         onBootstrapCarControl = {
             onEnsureLiveService()
@@ -991,11 +1157,7 @@ private fun SettingsHost(
             }
         },
         onUpdateAdbEndpoint = { host, port ->
-            scope.launch {
-                liveHub.updateAdbEndpoint(host, port)
-                adbHost = liveHub.carControlBackend.adbBackend.host
-                adbPort = liveHub.carControlBackend.adbBackend.port
-            }
+            app.appScope.launch { liveHub.updateAdbEndpoint(host, port) }
         },
         onToggleVisionFallback = { enabled ->
             liveHub.setVisionFallbackEnabled(enabled)
@@ -1027,8 +1189,33 @@ private fun SettingsHost(
         carPlaySnapshot = carPlaySnapshot,
         onLaunchCarPlay = onLaunchCarPlay,
         onRefreshCarPlay = { scope.launch { liveHub.refreshCarPlaySnapshot() } },
-        onSelectCarPlayReceiver = { pkg -> scope.launch { liveHub.selectCarPlayReceiver(pkg) } },
-        onSaveCustomCarPlayPackage = { pkg -> scope.launch { liveHub.saveCustomCarPlayPackage(pkg) } },
-        onToggleObserveDiPlayStatus = { enabled -> scope.launch { liveHub.setObserveDiPlayStatus(enabled) } },
+        onSelectCarPlayReceiver = { pkg -> app.appScope.launch { liveHub.selectCarPlayReceiver(pkg) } },
+        onSaveCustomCarPlayPackage = { pkg -> app.appScope.launch { liveHub.saveCustomCarPlayPackage(pkg) } },
+        onToggleObserveDiPlayStatus = { enabled -> app.appScope.launch { liveHub.setObserveDiPlayStatus(enabled) } },
+        backupBusy = backupBusy,
+        backupStatusMessage = backupStatusMessage,
+        backupStatusIsError = backupStatusIsError,
+        onRequestExportBackup = { pass ->
+            pendingExportPassphrase = pass
+            runCatching { exportLauncher.launch(app.configBackup.suggestedFileName()) }.onFailure { err ->
+                pendingExportPassphrase = null
+                backupStatusIsError = true
+                backupStatusMessage = context.getString(
+                    R.string.backup_status_export_failed,
+                    err.message ?: err.javaClass.simpleName,
+                )
+            }
+        },
+        onRequestImportBackup = { pass ->
+            pendingImportPassphrase = pass
+            runCatching { importLauncher.launch(arrayOf("*/*")) }.onFailure { err ->
+                pendingImportPassphrase = null
+                backupStatusIsError = true
+                backupStatusMessage = context.getString(
+                    R.string.backup_status_io_failed,
+                    err.message ?: err.javaClass.simpleName,
+                )
+            }
+        },
     )
 }
